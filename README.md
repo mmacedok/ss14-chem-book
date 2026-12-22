@@ -1,15 +1,47 @@
+<div align="center">
+
 # Harry's Cheat Chem
 
-Chemistry recipes for Space Station 14 (Starlight), for any container size:
-dispenser recipes, step by step guides, mixes, items you can make with chemistry, and curiosities.
+**Chemistry recipes for Space Station 14 (Starlight), for any beaker you're holding.**
 
-**https://mmacedok.github.io/ss14-chem-book/**
+### [Open the recipe book](https://mmacedok.github.io/ss14-chem-book/)
 
-The site is plain HTML, CSS and JavaScript in `docs/`, served by GitHub Pages.
+<a href="https://mmacedok.github.io/ss14-chem-book/"><img src="screenshots/home.png" alt="The list of chemicals, by department" width="900"></a>
+
+</div>
+
+## How to use it
+
+1. Pick your beaker, or type an amount.
+2. Search what you need: `bicaridine`, `burns`, `grenade`.
+3. Click it and follow the steps in order.
+
+**Copy label** gives you a coloured name to paste into the hand labeler.
+
+## What's inside
+
+| | | |
+|:-:|---|---|
+| <img src="docs/img/objects-specific-chemistry-beaker-beaker.png" width="24" alt=""> | **Dispenser only** | 25 chemicals the dispenser makes on its own, with the order to press |
+| <img src="docs/img/objects-misc-books-book_icon.png" width="24" alt=""> | **Step by step** | 105 everything that needs several beakers, heat or other ingredients |
+| <img src="docs/img/objects-weapons-grenades-grenade-icon.png" width="24" alt=""> | **Mixes** | 15 medical mixes and grenades |
+| <img src="docs/img/objects-materials-sheets-other-plastic.png" width="24" alt=""> | **Items** | 51 plastic, gold bars, soap, foam, smoke and more |
+| <img src="docs/img/objects-power-light_bulb-normal.png" width="24" alt=""> | **Curiosities** | the strange things chemistry can do |
+
+## Look around
+
+| Step by step | Items |
+|:-:|:-:|
+| <img src="screenshots/steps.png" alt="Haloperidol in three steps"> | <img src="screenshots/item.png" alt="How to make plastic sheets"> |
+
+| Mixes | On a phone |
+|:-:|:-:|
+| <img src="screenshots/mix.png" alt="The Bullet Mix page" width="560"> | <img src="screenshots/phone.png" alt="Bicaridine on a narrow screen" width="220"> |
 
 ## Updating the recipes after a game update
 
-Needs Python 3.12 and a checkout of [Starlight](https://github.com/ss14Starlight/space-station-14).
+The site is plain HTML, CSS and JavaScript in `docs/`, served by GitHub Pages.
+You need Python 3.12 and a checkout of [Starlight](https://github.com/ss14Starlight/space-station-14).
 
 ```sh
 pip install -r requirements.txt
@@ -17,11 +49,9 @@ SS14_RESOURCES=path/to/space-station-14/Resources python gen/build.py
 node --test
 ```
 
-To look at it locally: `python -m http.server -d docs` and open http://localhost:8000.
-
+To look at it locally, run `python -m http.server -d docs` and open http://localhost:8000.
 `gen/extras.json` (the curiosities) is not generated: check it against the game after big updates.
 
 ## Credits
 
-Unofficial fan project. See [the credits page](https://mmacedok.github.io/ss14-chem-book/credits.html) for the
-game, sprite, font and cookbook credits.
+Unofficial fan project. Game, sprite, font and cookbook credits are on [the credits page](https://mmacedok.github.io/ss14-chem-book/credits.html).
