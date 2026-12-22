@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Harry's Cheat Chem - Starlight chemistry recipes</title>
+<meta name="description" content="Chemistry recipes for Space Station 14 (Starlight): step by step, for any container size.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="#/">Harry's Cheat Chem</a>
+<input id="search" type="search" placeholder="Search: bicaridine, burns, grenade..." autocomplete="off" aria-label="Search">
+</header>
+<div id="strip">
+<div id="containers"></div>
+<label class="amount"><span><input id="amount" type="number" min="5" max="1200" step="5">u</span><small>Or type it</small></label>
+</div>
+<nav id="tabs"></nav>
+<main>
+<section id="list"><p class="dim">Loading recipes...</p></section>
+<article id="panel" hidden></article>
+</main>
+<footer>
+<span id="version"></span>
+<span>Unofficial fan reference. <a href="credits.html">Credits and licences</a></span>
+</footer>
+<div id="toast" role="status" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>
