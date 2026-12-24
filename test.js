@@ -6,6 +6,7 @@ const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
 const site = require("./docs/app.js");
+const stamp = require("./stamp.js");
 
 const docs = path.join(__dirname, "docs");
 const read = (file) => fs.readFileSync(path.join(docs, file), "utf-8");
@@ -78,6 +79,10 @@ test("every tab lists its entries", () => {
         assert.match(html, /class="tile/, v);
     }
     check(site.renderExtras(data, state()), "extras");
+});
+
+test("the front page asks for the current script and style (run node stamp.js)", () => {
+    assert.strictEqual(stamp.read("index.html"), stamp.stamped());
 });
 
 test("the front page's pictures exist", () => check(read("index.html"), "index.html"));

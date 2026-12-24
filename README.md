@@ -51,6 +51,8 @@ SS14_RESOURCES=path/to/space-station-14/Resources python gen/build.py
 node --test
 ```
 
+After changing `docs/app.js` or `docs/style.css`, run `node stamp.js`.
+
 To look at it locally, run `python -m http.server -d docs` and open http://localhost:8000.
 `gen/extras.json` (the curiosities) is not generated: check it against the game after big updates.
 

@@ -241,7 +241,7 @@ function start() {
         const path = `data/pages/${wanted.v}-${wanted.id}${state.variant && "." + state.variant}.json`;
         try {
             if (!files.has(path)) {
-                const reply = await fetch(path);
+                const reply = await fetch(path, { cache: "no-cache" });
                 if (!reply.ok) throw new Error(reply.status);
                 files.set(path, await reply.json());
             }
@@ -410,7 +410,7 @@ function start() {
 
     window.addEventListener("hashchange", route);
 
-    fetch("data/index.json").then((reply) => reply.json()).then((index) => {
+    fetch("data/index.json", { cache: "no-cache" }).then((reply) => reply.json()).then((index) => {
         data = index;
         byId("version").textContent = `Starlight game files of ${data.version.date} (${data.version.commit})`;
         route();
