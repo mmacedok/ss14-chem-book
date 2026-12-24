@@ -137,6 +137,7 @@ class Book:
         self.kits = {kit["name"]: kit for kit in book.KITS}
         self.need = {r["id"]: r["need"] for r in self.solver.reactions}
         self.wanted: set[str] = set()  # Reagents that some page lists.
+        self.made_units: Fraction | int = 0  # What the page built last makes.
         self.solved: dict[tuple[str, int], dict | None] = {}
 
     def name(self, reagent: str) -> str:
@@ -207,7 +208,15 @@ class Book:
                            "under": [self.source(r)[0] for r, _ in fetch]})
         if not guide["steps"]:
             blocks.append({"note": "No reaction makes this.", "k": "dim"})
-        blocks.append({"steps": [self.step(s) for s in guide["steps"]]})
+        used: Counter = Counter()
+        for step in guide["steps"]:
+            used.update(dict(step["inputs"]))
+        steps = [self.step(s) for s in guide["steps"]]
+        for made, step in zip(steps[:-1], guide["steps"]):
+            if 0 < used[step["product"]] < step["amount"]:
+                left = number(step["amount"] - used[step["product"]])
+                made["before"].append(["dim", f"Leaves {left}u over, so that every amount can be measured."])
+        blocks.append({"steps": steps})
         if len(guide["steps"]) > 1:
             blocks.append({"note": "Make each step in its own beaker, then pour it into the step that uses it. "
                                    "Click a number to tick the step off.", "k": "dim"})
@@ -228,19 +237,22 @@ class Book:
     def auto(self, reagent: str, size: int) -> dict:
         if not (recipe := self.solve(reagent, size)):
             return self.too_small(size)
+        self.made_units = recipe["yield"]
         blocks = [{"note": words, "k": kind} for kind, words in self.requirements(recipe["adds"])]
         blocks.append({"card": "Goes in, in this order", "rows": [self.row(r, a, True) for r, a in recipe["adds"]]})
         return {"sub": f"{number(recipe['yield'])}u", "blocks": blocks}
 
-    def book(self, reagent: str, size: int) -> dict:
-        guide = book.guide(self.solver, [(reagent, 1)], size)
+    def book(self, reagent: str, size: int, reaction: dict | None = None) -> dict:
+        guide = book.guide(self.solver, [(reagent, 1)], size, reaction)
         if guide["size"] <= 0:
             return self.too_small(size)
+        self.made_units = guide["size"]
         return {"sub": f"{number(guide['size'])}u in {plural(len(guide['steps']), 'step')}", "blocks": self.guide(guide)}
 
     def made(self, reaction: str, size: int) -> dict:
         if not (guide := book.craft(self.solver, reaction, size)):
             return self.too_small(size, "for one batch")
+        self.made_units = size
         batches = guide["steps"][-1]["batches"]
         blocks = self.guide(guide)
         last = next(b for b in blocks if "steps" in b)["steps"][-1]
@@ -249,6 +261,7 @@ class Book:
 
     def kit(self, name: str, size: int) -> dict:
         kit = self.kits[name]
+        self.made_units = size
         blocks = [{"note": kit["note"], "k": "alert"}] if kit["note"] else []
         needed: dict[str, Fraction] = {}
         boxes = []
@@ -272,13 +285,68 @@ class Book:
             blocks.append({"card": "Make these before mixing", "rows": [self.row(r, a) for r, a in needed.items()]})
         return {"sub": f"for {size}u containers", "blocks": blocks}
 
-    def pages(self, view: str, key: str) -> dict:
-        """Every size's page, each different one kept once."""
-        kept: dict[str, int] = {}
-        at = [kept.setdefault(json.dumps(getattr(self, view)(key, size), separators=(",", ":")), len(kept))
-              for size in SIZES]
-        (DATA / "pages" / f"{view}-{slug(key)}.json").write_text(
-            f'{{"at":{json.dumps(at, separators=(",", ":"))},"pages":[{",".join(kept)}]}}', encoding="utf-8")
+    # ------------------------------------------------------------ the same page in parts
+
+    def parts(self, reagent: str, amount) -> list:
+        self.wanted.add(reagent)
+        return [reagent, plural(int(amount), "part")]
+
+    def ratio(self, view: str, key: str, reaction: dict | None) -> dict:
+        if view == "kit":
+            boxes = []
+            for position, box in enumerate(self.kits[key]["containers"], 1):
+                common = math.gcd(*(a for _, a in box))
+                boxes.append({"h": f"Container {position}",
+                              "mix": [[readable(self.colour(r)), a // common] for r, a in box],
+                              "rows": [self.parts(r, a // common) for r, a in box], "under": [], "before": []})
+            return {"sub": "in parts, for any amount", "blocks": [{"boxes": boxes}]}
+        if view == "made":
+            steps = book.ratios(self.solver, "", next(r for r in self.solver.reactions if r["id"] == key))
+        else:
+            steps = book.ratios(self.solver, key, reaction or self.recipes(key)[0])
+        cards = []
+        for step in steps:
+            self.wanted.add(step["product"])
+            cards.append({"r": step["product"], "a": f"makes {number(step['amount'])}" if step["amount"] else "",
+                          "groups": [{"h": "Combine", "rows": [self.parts(r, a) for r, a in step["inputs"]]}],
+                          "before": [], "notes": step["notes"]})
+        if view == "made":
+            cards[-1]["title"] = items.MADE[key]
+        return {"sub": "in parts, for any amount", "blocks": [{"steps": cards}]}
+
+    # ------------------------------------------------------------ other ways to make it
+
+    def recipes(self, reagent: str) -> list[dict]:
+        """The first of those that read the same: the bloods of some species share a name."""
+        found = {frozenset(self.name(k) for k in r["need"]): r for r in reversed(book.recipes(self.solver, reagent))}
+        return [r for r in book.recipes(self.solver, reagent) if r in found.values()]
+
+    def variants(self, reagent: str) -> list[dict]:
+        """[{id, name}] of each recipe, named after what only some of them use. The first is the page's own."""
+        found = self.recipes(reagent)
+        if len(found) < 2:
+            return []
+        shared = set.intersection(*(set(r["need"]) for r in found))
+        return [{"id": slug(r["id"]) if i else "",
+                 "name": " + ".join(self.name(k) for k in r["need"] if k not in shared) or "Plain"}
+                for i, r in enumerate(found)]
+
+    def pages(self, view: str, key: str) -> None:
+        """A file for each way to make it: every size's page, each different one kept once, and the ratios."""
+        others = self.recipes(key)[1:] if view in ("auto", "book") else []
+        for reaction in (None, *others):
+            kept: dict[str, int] = {}
+            at, yields = [], []
+            for size in SIZES:
+                self.made_units = 0
+                page = self.book(key, size, reaction) if reaction else getattr(self, view)(key, size)
+                at.append(kept.setdefault(json.dumps(page, separators=(",", ":")), len(kept)))
+                yields.append(float(number(self.made_units)))
+            rest = json.dumps({"at": at, "yields": yields, "ratio": self.ratio(view, key, reaction)},
+                              separators=(",", ":"))
+            name = f"{view}-{slug(key)}" + (f".{slug(reaction['id'])}" if reaction else "")
+            (DATA / "pages" / f"{name}.json").write_text(
+                f'{rest[:-1]},"pages":[{",".join(kept)}]}}', encoding="utf-8")
 
     # ------------------------------------------------------------ the list
 
@@ -317,6 +385,8 @@ class Book:
             made |= {"name": self.name(key), "under": fact.short + dose, "about": [fact.good, fact.bad],
                      "section": SECTIONS.get(self.solver.groups[key][0], OTHER_SECTION), "img": beakers(colour),
                      "good": f"{fact.good} {fact.bad}".strip(), "od": fact.overdose, "desc": fact.description}
+        if view in ("auto", "book") and (variants := self.variants(key)):
+            made["variants"] = variants
         if view == "auto":
             recipes = [self.solve(key, size) for size in SIZES]
             made["yields"] = [float(number(r["yield"])) if r else 0 for r in recipes]

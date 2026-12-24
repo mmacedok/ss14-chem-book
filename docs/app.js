@@ -2,10 +2,35 @@
 
 const LABEL_LIMIT = 50; // The hand labeler refuses a longer paste.
 
+const REPO = "https://github.com/mmacedok/ss14-chem-book";
+const AIMS = [30, 60, 120, 240]; // The amounts chemists usually make.
+
 const esc = (words) => String(words).replace(/[&<>"]/g,
     (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
 const sizeIndex = (data, size) => Math.max(0, Math.min(data.sizes.length - 1, Math.floor(size / 5) - 1));
+
+/** The size to show: the container's, or the one that makes the closest to the amount asked for. */
+function shownIndex(data, state, yields) {
+    if (!state.aim) return sizeIndex(data, state.size);
+    const off = (i) => Math.abs(yields[i] - state.aim);
+    return yields.reduce((best, _, i) => (off(i) < off(best) ? i : best), 0);
+}
+
+const pageFor = (data, state, file) => (state.ratio ? file.ratio
+    : file.pages[file.at[shownIndex(data, state, file.yields)]]);
+
+/** What a report says about where the reader was. */
+function feedbackContext(data, state, entry) {
+    const amount = state.ratio ? "ratios" : state.aim ? `make ${state.aim}u` : `${state.size}u container`;
+    const variant = entry && (entry.variants || []).find((v) => v.id === state.variant);
+    return (entry ? `Recipe: ${entry.name}${variant ? ` (${variant.name})` : ""}, ${amount}\n` : "")
+        + `Game files: ${data.version.date} (${data.version.commit})`;
+}
+
+const feedbackUrl = (words, context, entry) => `${REPO}/issues/new?title=`
+    + encodeURIComponent((entry ? entry.name + ": " : "") + words.trim().split("\n")[0].slice(0, 70))
+    + "&body=" + encodeURIComponent(`${words.trim()}\n\n---\n${context}`);
 
 const find = (data, view, id) => data.entries.find((e) => e.v === view && e.id === id);
 
@@ -59,8 +84,8 @@ function banner(data, title, count, open) {
 
 function tile(data, state, e) {
     let side = "", small = false;
-    if (e.yields) {
-        const made = e.yields[sizeIndex(data, state.size)];
+    if (e.yields && !state.ratio) {
+        const made = e.yields[shownIndex(data, state, e.yields)];
         side = made ? made + "u" : "too small";
         small = !made;
     }
@@ -150,6 +175,9 @@ function renderPage(data, state, entry, page) {
         + `<div><h1>${esc(entry.name)}</h1><div class="head">${page.sub}</div></div>`
         + `<button data-pin class="${pinned ? "pinned" : ""}" title="${pinned ? "Remove from" : "Keep in"} favourites">`
         + `${pinned ? "★" : "☆"}</button><button data-close title="Close this page">✕</button></div>`
+        + (entry.variants ? `<div class="variants"><span class="dim">Recipe with</span>${entry.variants.map((v) =>
+            `<a href="#/${entry.v}/${entry.id}${v.id && "/" + v.id}" class="${v.id === state.variant ? "on" : ""}">`
+            + `${esc(v.name)}</a>`).join("")}</div>` : "")
         + `<div class="blocks">${first}${page.blocks.map((b) => renderBlock(data, state, entry, b)).join("")}`
         + (entry.desc ? note("dim", entry.desc) : "") + "</div>"
         + `<div class="labeler" style="--c:${entry.ink}"><span class="head">Label</span>`
@@ -157,7 +185,7 @@ function renderPage(data, state, entry, page) {
         + `<button data-reset ${state.labels[entry.v + ":" + entry.k] ? "" : "hidden"}>Reset</button>`
         + `<button data-copy-label>Copy label</button>`
         + `<input id="label" maxlength="${LABEL_LIMIT}" value="${esc(label)}" aria-label="Text for the hand labeler">`
-        + "</div>";
+        + "</div><button class=\"report\" data-feedback>Something wrong with this recipe?</button>";
 }
 
 function start() {
@@ -175,7 +203,7 @@ function start() {
         } catch { /* Same. */ }
     };
     const state = {
-        view: "auto", page: "", search: "", size: stored("size", 60), box: stored("box", ""),
+        view: "auto", page: "", variant: "", aim: stored("aim", 0), ratio: stored("ratio", false), search: "", size: stored("size", 60), box: stored("box", ""),
         pins: new Set(stored("pins", [])), folded: new Set(stored("folded", [])),
         opened: new Set(stored("opened", [])), labels: stored("labels", {}), ticks: new Set(),
     };
@@ -189,13 +217,18 @@ function start() {
     function drawChrome() {
         byId("tabs").innerHTML = data.views.map((v) => `<a href="#/${v.v}" class="${v.v === state.view
             && !state.search ? "on" : ""}"><img src="${v.img}" alt="">${v.name}</a>`).join("");
+        const bySize = !state.aim && !state.ratio;
         const same = data.containers.filter((c) => c.size === state.size);
         const chosen = same.find((c) => c.name === state.box) || same[0];
         byId("containers").innerHTML = data.containers.map((c) => {
             const name = c.name[0].toUpperCase() + c.name.slice(1);
-            return `<button class="${c === chosen ? "on" : ""}" data-size="${c.size}" data-box="${c.name}" `
+            return `<button class="${bySize && c === chosen ? "on" : ""}" data-size="${c.size}" data-box="${c.name}" `
                 + `title="${name}, ${c.size}u"><img src="${c.img}" alt="">${c.size}u<small>${name}</small></button>`;
         }).join("");
+        byId("aims").innerHTML = `<span class="dim">Or make about</span>`
+            + AIMS.map((aim) => `<button data-aim="${aim}" class="${state.aim === aim ? "on" : ""}">${aim}u</button>`)
+                .join("") + `<button data-ratio class="${state.ratio ? "on" : ""}" `
+            + `title="Each step in parts, for any amount">Ratios</button>`;
         if (document.activeElement !== byId("amount")) byId("amount").value = state.size;
     }
 
@@ -205,7 +238,7 @@ function start() {
         document.body.classList.toggle("paged", !!entry);
         if (!entry) return;
         const wanted = entry, request = ++asked;
-        const path = `data/pages/${wanted.v}-${wanted.id}.json`;
+        const path = `data/pages/${wanted.v}-${wanted.id}${state.variant && "." + state.variant}.json`;
         try {
             if (!files.has(path)) {
                 const reply = await fetch(path);
@@ -219,7 +252,7 @@ function start() {
         if (request !== asked) return; // Another page or size was picked meanwhile.
         const file = files.get(path);
         const place = shown === wanted ? panel.scrollTop : 0;
-        panel.innerHTML = renderPage(data, state, wanted, file.pages[file.at[sizeIndex(data, state.size)]]);
+        panel.innerHTML = renderPage(data, state, wanted, pageFor(data, state, file));
         panel.scrollTop = place;
         shown = wanted;
     }
@@ -231,9 +264,10 @@ function start() {
     }
 
     function route() {
-        const [, view, id] = location.hash.split("/");
+        const [, view, id, variant] = location.hash.split("/");
         const known = data.views.some((v) => v.v === view) ? view : "auto";
         entry = id ? find(data, known, id) || null : null;
+        state.variant = entry && (entry.variants || []).some((v) => v.id === variant) ? variant : "";
         state.page = entry ? entry.v + "/" + entry.id : "";
         // A link to another kind of page leaves the list where the player was browsing.
         if (!entry) state.view = known;
@@ -242,21 +276,55 @@ function start() {
         if (entry && matchMedia("(max-width: 1000px)").matches) byId("tabs").scrollIntoView();
     }
 
+    /** Shows amounts by container (no arguments), for an amount to make, or as ratios. */
+    function aimFor(aim = 0, ratio = false) {
+        keep("aim", state.aim = aim);
+        keep("ratio", state.ratio = ratio);
+    }
+
     function resize(size, box) {
+        aimFor();
         state.size = Math.max(5, Math.min(1200, size));
         keep("size", state.size);
         if (box !== undefined) keep("box", state.box = box);
         draw();
     }
 
-    function copy(words, ink) {
+    function say(message) {
         const toast = byId("toast");
-        const say = (message) => {
-            toast.textContent = message;
-            toast.hidden = false;
-            clearTimeout(toasting);
-            toasting = setTimeout(() => { toast.hidden = true; }, 3500);
+        toast.textContent = message;
+        toast.hidden = false;
+        clearTimeout(toasting);
+        toasting = setTimeout(() => { toast.hidden = true; }, 3500);
+    }
+
+    /** Opens the feedback form, about the open recipe if asked from its page. */
+    function askFeedback(about) {
+        const dialog = byId("feedback");
+        dialog.about = about;
+        byId("feedback-context").textContent = feedbackContext(data, state, about);
+        dialog.showModal();
+    }
+
+    function sendFeedback(where) {
+        const box = byId("feedback-words"), dialog = byId("feedback");
+        if (!box.value.trim()) return box.focus();
+        const context = byId("feedback-context").textContent;
+        const sent = () => {
+            box.value = "";
+            dialog.close();
         };
+        if (where === "github") {
+            window.open(feedbackUrl(box.value, context, dialog.about), "_blank", "noopener");
+            return sent();
+        }
+        navigator.clipboard.writeText(`${box.value.trim()}\n${context}`).then(() => {
+            sent();
+            say("Copied. Paste it in the Discord thread.");
+        }, () => { byId("feedback-context").textContent = "The browser did not allow copying. Copy the text by hand."; });
+    }
+
+    function copy(words, ink) {
         if (!words.trim()) return say("The label is empty.");
         navigator.clipboard.writeText(colouredLabel(words, ink)).then(
             () => say(`Copied "${words}" in colour. In the hand labeler press Ctrl+A, then Ctrl+V.`),
@@ -270,10 +338,20 @@ function start() {
 
     document.addEventListener("click", (event) => {
         const hit = event.target.closest("[data-size],[data-fold],[data-tick],[data-pin],[data-close],"
-            + "[data-copy],[data-copy-label],[data-reset]");
+            + "[data-copy],[data-copy-label],[data-reset],[data-aim],[data-ratio],[data-feedback],[data-news],"
+            + "[data-send]");
         if (!hit) return;
-        const { size, box, fold, tick, copy: words, ink } = hit.dataset;
-        if (size) resize(Number(size), box);
+        const { size, box, fold, tick, copy: words, ink, aim, send } = hit.dataset;
+        if (aim || "ratio" in hit.dataset) {
+            // A second click goes back to the container.
+            if (aim) aimFor(state.aim === Number(aim) ? 0 : Number(aim));
+            else aimFor(0, !state.ratio);
+            draw();
+        } else if ("feedback" in hit.dataset) askFeedback(hit.closest("#panel") ? entry : null);
+        else if ("news" in hit.dataset) byId("news").showModal();
+        else if (send === "close") byId("feedback").close();
+        else if (send) sendFeedback(send);
+        else if (size) resize(Number(size), box);
         else if (fold) {
             if (state.view === "extras") toggle(state.opened, fold, "opened");
             else toggle(state.folded, fold, "folded");
@@ -320,6 +398,7 @@ function start() {
     });
 
     document.addEventListener("keydown", (event) => {
+        if (document.querySelector("dialog[open]")) return;
         if (event.key === "Escape") {
             state.search = byId("search").value = "";
             draw();
@@ -341,4 +420,4 @@ function start() {
 }
 
 if (typeof document !== "undefined") start();
-else module.exports = { colouredLabel, find, pageOf, renderExtras, renderList, renderPage, sizeIndex };
+else module.exports = { colouredLabel, feedbackContext, feedbackUrl, find, pageFor, pageOf, renderExtras, renderList, renderPage, sizeIndex };

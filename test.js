@@ -11,8 +11,11 @@ const docs = path.join(__dirname, "docs");
 const read = (file) => fs.readFileSync(path.join(docs, file), "utf-8");
 const data = JSON.parse(read("data/index.json"));
 
-const state = (over = {}) => ({ view: "auto", page: "", search: "", size: 60, box: "", pins: new Set(),
+const state = (over = {}) => ({ view: "auto", page: "", variant: "", aim: 0, ratio: false, search: "", size: 60, box: "", pins: new Set(),
     folded: new Set(), opened: new Set(data.extras.map((s) => s.title)), labels: {}, ticks: new Set(), ...over });
+
+const recipe = (entry, variant = "") => JSON.parse(
+    read(`data/pages/${entry.v}-${entry.id}${variant && "." + variant}.json`));
 
 /** No missing values, and every picture and recipe link leads somewhere. */
 function check(html, where) {
@@ -21,16 +24,51 @@ function check(html, where) {
         assert.ok(fs.existsSync(path.join(docs, src)), `${where}: ${src}`);
     }
     for (const [, view, id] of html.matchAll(/href="#\/(\w+)\/([^"]+)"/g)) {
-        assert.ok(site.find(data, view, id), `${where}: #/${view}/${id}`);
+        const [page, variant] = id.split("/");
+        const entry = site.find(data, view, page);
+        assert.ok(entry, `${where}: #/${view}/${id}`);
+        if (variant) assert.ok(fs.existsSync(path.join(docs, `data/pages/${view}-${page}.${variant}.json`)), id);
     }
 }
 
 test("every recipe page renders at every size", () => {
     for (const entry of data.entries) {
-        const file = JSON.parse(read(`data/pages/${entry.v}-${entry.id}.json`));
-        assert.strictEqual(file.at.length, data.sizes.length, entry.name);
-        for (const page of file.pages) check(site.renderPage(data, state(), entry, page), entry.name);
+        for (const { id } of entry.variants || [{ id: "" }]) {
+            const file = recipe(entry, id);
+            assert.strictEqual(file.at.length, data.sizes.length, entry.name);
+            assert.strictEqual(file.yields.length, data.sizes.length, entry.name);
+            for (const page of [...file.pages, file.ratio]) {
+                check(site.renderPage(data, state({ variant: id }), entry, page), entry.name);
+            }
+        }
     }
+});
+
+test("Phenylpiperidine has both recipes, the one without contraband first", () => {
+    const { variants } = site.find(data, "book", "Phenylpiperidine");
+    assert.deepStrictEqual(variants.map((v) => v.name), ["Cognizine", "Vestine"]);
+});
+
+test("a jug of Phenylpiperidine only asks for amounts the dispenser can give", () => {
+    const page = site.pageFor(data, state({ size: 240 }), recipe(site.find(data, "book", "Phenylpiperidine")));
+    const rows = page.blocks.flatMap((b) => b.steps || []).flatMap((s) => s.groups).flatMap((g) => g.rows);
+    assert.ok(rows.length > 20);
+    for (const [reagent, amount] of rows) assert.match(amount, /^\d+u$/, reagent);
+});
+
+test("asking for an amount makes that amount", () => {
+    const file = recipe(site.find(data, "auto", "Bicaridine"));
+    for (const aim of [30, 60, 120, 240]) assert.strictEqual(site.pageFor(data, state({ aim }), file).sub, `${aim}u`);
+    assert.strictEqual(site.pageFor(data, state({ ratio: true }), file), file.ratio);
+});
+
+test("feedback opens a filled in issue", () => {
+    const entry = site.find(data, "book", "Phenylpiperidine");
+    const context = site.feedbackContext(data, state({ aim: 120 }), entry);
+    assert.match(context, /Phenylpiperidine \(Cognizine\), make 120u/);
+    const url = new URL(site.feedbackUrl("Too hot & wrong\nmore", context, entry));
+    assert.strictEqual(url.searchParams.get("title"), "Phenylpiperidine: Too hot & wrong");
+    assert.ok(url.searchParams.get("body").endsWith(context));
 });
 
 test("every tab lists its entries", () => {
@@ -41,6 +79,8 @@ test("every tab lists its entries", () => {
     }
     check(site.renderExtras(data, state()), "extras");
 });
+
+test("the front page's pictures exist", () => check(read("index.html"), "index.html"));
 
 test("search finds by name and by effect", () => {
     assert.match(site.renderList(data, state({ search: "bicar" })), /Bicaridine/);

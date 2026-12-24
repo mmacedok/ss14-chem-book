@@ -889,9 +889,25 @@ class Solver:
                     adds = [(name, amt * steps) for name, amt in plan_base]
                     best = {"adds": adds, "yield": beaker[target], "peak": peak, "input": input_amt}
                     break
-        if best:
-            del best["input"]
-        return best
+        return self._rounded(target, capacity, best) if best else None
+
+    def _rounded(self, target: str, capacity: int, best: dict) -> dict:
+        """The largest batch dispensed in fives, unless that wastes over a quarter of the largest batch."""
+        least = best.pop("input") * 3 / 4
+        found = None
+        for plan_base, _, _, batch_sum in self._plan_specs(target):
+            for steps in range(math.floor(capacity / batch_sum), 0, -1):
+                if steps * batch_sum < (found[0] if found else least):
+                    break
+                adds = [(name, amt * steps) for name, amt in plan_base]
+                if any(amt % 5 for _, amt in adds):
+                    continue
+                beaker, peak, hazard = self.simulate([(name, Fraction(b)) for name, b in presses(adds)])
+                if peak <= capacity and not hazard and set(beaker) == {target}:
+                    if not found or steps * batch_sum > found[0]:
+                        found = steps * batch_sum, {"adds": adds, "yield": beaker[target], "peak": peak}
+                    break
+        return found[1] if found else best
 
     def craftable(self) -> list[str]:
         if getattr(self, "_cached_craftable", None) is not None and len(self.reactions) == getattr(self, "_cached_rx_len", -1):

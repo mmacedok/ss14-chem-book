@@ -41,6 +41,9 @@ SOURCES = {
     "JuiceThatMakesYouWeh": "a weh bottle, or grind a lizard plushie",
 }
 
+# Harder to get than a few more reactions: only used when nothing else will do.
+CONTRABAND = {"Vestine"}
+
 # The "Antagonist's Cookbook" sheet by Huaqas. Each container is a list of (reagent, parts).
 # Labels are kept short so the colour tag fits, with | where the sheet has a backslash, which the game swallows when the label is examined.
 # Notes and overdose numbers follow the game's reagents where the sheet is out of date.
@@ -98,7 +101,7 @@ def _cost(solver: Solver, reagent: str, seen: frozenset = frozenset()) -> tuple[
     if reagent in solver.base:
         return 0, None
     if reagent in SOURCES:
-        return 1, None
+        return 50 if reagent in CONTRABAND else 1, None
     if reagent in seen or len(seen) > 6:
         return math.inf, None
     if not seen and reagent in solver.best:
@@ -117,15 +120,33 @@ def _cost(solver: Solver, reagent: str, seen: frozenset = frozenset()) -> tuple[
     return best
 
 
-def _tree(solver: Solver, target: str) -> tuple[list[str], dict[str, dict | None]]:
-    """Reagents the target needs, each after its own ingredients, with the chosen reaction."""
+def recipes(solver: Solver, target: str) -> list[dict]:
+    """Every reaction worth using to make a reagent, the one the guides pick first.
+
+    Left out: those that give mostly something else, and those that need the reagent to begin with.
+    """
+    picked = _cost(solver, target)[1]
+    if not picked:
+        return []
+    _, by_prod = solver._get_product_indices()
+    others = [r for r in by_prod[target] if r["id"] != picked["id"]
+              and r["products"][target] * 3 >= sum(r["products"].values())
+              and not any(target in _tree(solver, k)[0] for k in (*r["need"], *r["catalysts"]))]
+    return [picked, *others]
+
+
+def _tree(solver: Solver, target: str, reaction: dict | None = None) -> tuple[list[str], dict[str, dict | None]]:
+    """Reagents the target needs, each after its own ingredients, with the chosen reaction.
+
+    `reaction` makes the target another way than the cheapest.
+    """
     order: list[str] = []
     chosen: dict[str, dict | None] = {}
 
     def visit(reagent: str, path: frozenset) -> None:
         if reagent in chosen:
             return
-        r = None if reagent in path else _cost(solver, reagent)[1]
+        r = None if reagent in path else reaction if reaction and not path else _cost(solver, reagent)[1]
         if r:
             for k in (*r["need"], *r["catalysts"]):
                 visit(k, path | {reagent})
@@ -203,14 +224,41 @@ def _add_on(solver: Solver, step: dict, catalysts: dict) -> dict | None:
     return None
 
 
-def guide(solver: Solver, parts: list[tuple[str, int]], capacity: int) -> dict:
+def ratios(solver: Solver, target: str, reaction: dict) -> list[dict]:
+    """The steps to make a reagent, or to run a reaction that makes none, each in the smallest whole parts."""
+    if target:
+        order, chosen = _tree(solver, target, reaction)
+    else:
+        order, chosen = [], {}
+        for name in (*reaction["need"], *reaction["catalysts"]):
+            part_order, part_chosen = _tree(solver, name)
+            order += [n for n in part_order if n not in chosen]
+            chosen = {**part_chosen, **chosen}
+        order.append("")
+        chosen[""] = reaction
+    steps = []
+    for name in order:
+        if not (r := chosen[name]):
+            continue
+        made = r["products"].get(name, Fraction(0))
+        whole = _whole_batch([*r["need"].values(), *([made] if made else [])])
+        step = {"product": name or max(r["need"], key=r["need"].get), "amount": made * whole,
+                "inputs": [(k, v * whole) for k, v in r["need"].items()], "catalysts": list(r["catalysts"]),
+                "min_temp": r["min_temp"], "max_temp": r["max_temp"], "mixer": r["mixer"], "effects": r["effects"]}
+        step["notes"] = _notes(solver, step)
+        steps.append(step)
+    return steps
+
+
+def guide(solver: Solver, parts: list[tuple[str, int]], capacity: int, reaction: dict | None = None) -> dict:
     """Steps to make `parts` (ratios) as large as a container of `capacity` allows.
 
+    `reaction` makes a single part another way than the cheapest.
     Returns {"size": total of the parts, "raw": [(reagent, amount)], "steps": [...], "parts": [...]}.
     """
     order, chosen, seen = [], {}, set()
     for name, _ in parts:
-        part_order, part_chosen = _tree(solver, name)
+        part_order, part_chosen = _tree(solver, name, reaction)
         order += [n for n in part_order if n not in seen]
         seen.update(part_order)
         chosen = {**part_chosen, **chosen}
@@ -223,8 +271,7 @@ def guide(solver: Solver, parts: list[tuple[str, int]], capacity: int) -> dict:
         if r and unit[n]:
             per_unit = max(sum(r["need"].values()), sum(r["products"].values())) * unit[n] / r["products"][n]
             limit = min(limit, (capacity - sum(r["catalysts"].values())) / per_unit)
-    size, steps = _best_size(solver, order, chosen, unit, limit)
-    total = {n: a * size for n, a in unit.items()}
+    size, total, steps = _best_size(solver, order, chosen, unit, limit, capacity)
     return {"size": size, "steps": steps, "raw": [(n, total[n]) for n in order if not chosen[n]],
             "parts": [(n, size * a / whole) for n, a in parts]}
 
@@ -286,33 +333,84 @@ def _whole_batch(amounts: list[Fraction]) -> Fraction:
     return Fraction(math.lcm(*(a.denominator for a in amounts)), math.gcd(*(a.numerator for a in amounts)))
 
 
-def _best_size(solver: Solver, order: list[str], chosen: dict, unit: dict, limit: Fraction) -> tuple[Fraction, list]:
-    """The largest batch near the limit with whole amounts and the most steps the dispenser can do alone."""
+def _with_leftovers(solver: Solver, order: list[str], chosen: dict, limit: Fraction, capacity: int) -> dict | None:
+    """Amounts for the last reagent of the order where every step is rounded up to something that can be measured.
+
+    Steps made only at the dispenser go in fives and the others in whole units. None if no batch fits.
+    """
+    def batch(name: str, pace: int) -> Fraction:
+        """The smallest amount of a reagent whose ingredients are all multiples of the pace."""
+        r = chosen[name]
+        return _whole_batch([*(v / pace for v in r["need"].values()), r["products"][name]]) * r["products"][name]
+
+    target = order[-1]
+    for pace in (5, 1):
+        last = batch(target, pace)
+        for count in range(math.floor(limit / last), 0, -1):
+            if count * last < limit * 3 / 4:
+                break
+            total = {name: Fraction(0) for name in order}
+            total[target] = count * last
+            for name in reversed(order):
+                if not (r := chosen[name]) or not total[name]:
+                    continue
+                if name != target:
+                    least = batch(name, 5 if all(k in solver.base for k in r["need"]) else 1)
+                    total[name] = math.ceil(total[name] / least) * least
+                units = total[name] / r["products"][name]
+                if (max(sum(r["need"].values()), sum(r["products"].values())) * units
+                        + sum(r["catalysts"].values()) > capacity):
+                    break
+                for k, v in r["need"].items():
+                    total[k] += v * units
+                for k, v in r["catalysts"].items():
+                    total[k] = max(total[k], v)
+            else:
+                return total
+    return None
+
+
+def _best_size(solver: Solver, order: list[str], chosen: dict, unit: dict, limit: Fraction,
+               capacity: int) -> tuple[Fraction, dict, list]:
+    """A batch near the limit with the most Fill buttons, then the roundest amounts, then the largest.
+
+    Returns (size, amount of every reagent, steps).
+    """
+    def scaled(size: Fraction) -> dict:
+        return {n: a * size for n, a in unit.items()}
+
     every = [unit[n] for n in order if unit[n]]
     pressed = [unit[n] for n in order if n in solver.base and unit[n]] or [Fraction(1)]
+    # Fives are easier to dispense and to remember, but not worth more than a quarter of the container.
+    fives = [b for b in (_whole_batch([a / 5 for a in every]), _whole_batch([*every, *(a / 5 for a in pressed)]))
+             if limit // b * b >= limit * 3 / 4]
+    exact = _whole_batch(every)
+    if limit // exact * exact < limit * 3 / 4 and (total := _with_leftovers(solver, order, chosen, limit, capacity)):
+        return total[order[-1]], total, _steps(solver, order, chosen, total, Fraction(1))
     # Whole units everywhere if such a batch fits, else whole dispenser presses, else the exact fraction.
-    batch = next((b for b in (_whole_batch(every), _whole_batch(pressed)) if b <= limit), None)
-    if batch is None:
+    whole = [b for b in (exact, _whole_batch(pressed)) if b <= limit][:1]
+    if not whole:
         size = Fraction(math.floor(limit * 100), 100)
-        return size, _steps(solver, order, chosen, unit, size)
-    top = math.floor(limit / batch)
+        return size, scaled(size), _steps(solver, order, chosen, unit, size)
     max_fills = sum(
         1 for name in order
         if (r := chosen[name]) and not r["mixer"] and not r["catalysts"]
         and len(r["need"]) <= 5 and all(k in solver.base for k in r["need"])
     )
     best: tuple[int, Fraction, list] | None = None
-    # Some press sequences react wrongly halfway: a slightly smaller batch often avoids it.
-    for count in range(top, max(0, top - 6), -1):
-        if best and count * batch < limit * 3 / 4:
-            break
-        steps = _steps(solver, order, chosen, unit, count * batch, finalize=False)
-        fills = sum(bool(s["fill"]) for s in steps)
-        if not best or fills > best[0]:
-            best = fills, count * batch, steps
-            if fills == max_fills:
+    for batch in (*fives, *whole):
+        top = math.floor(limit / batch)
+        # Some press sequences react wrongly halfway: a slightly smaller batch often avoids it.
+        for count in range(top, max(0, top - 6), -1):
+            if best and count * batch < limit * 3 / 4:
                 break
-    return best[1], _finalize_steps(solver, chosen, best[2])
+            steps = _steps(solver, order, chosen, unit, count * batch, finalize=False)
+            fills = sum(bool(s["fill"]) for s in steps)
+            if not best or fills > best[0]:
+                best = fills, count * batch, steps
+            if fills == max_fills:
+                return best[1], scaled(best[1]), _finalize_steps(solver, chosen, best[2])
+    return best[1], scaled(best[1]), _finalize_steps(solver, chosen, best[2])
 
 
 def _finalize_steps(solver: Solver, chosen: dict, steps: list[dict]) -> list[dict]:

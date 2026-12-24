@@ -11,11 +11,14 @@
 <header>
 <a class="brand" href="#/">Harry's Cheat Chem</a>
 <input id="search" type="search" placeholder="Search: bicaridine, burns, grenade..." autocomplete="off" aria-label="Search">
+<button data-news>What's new</button>
+<button data-feedback>Feedback</button>
 </header>
 <div id="strip">
 <div id="containers"></div>
 <label class="amount"><span><input id="amount" type="number" min="5" max="1200" step="5">u</span><small>Or type it</small></label>
 </div>
+<div id="aims"></div>
 <nav id="tabs"></nav>
 <main>
 <section id="list"><p class="dim">Loading recipes...</p></section>
@@ -25,6 +28,28 @@
 <span id="version"></span>
 <span>Unofficial fan reference. <a href="credits.html">Credits and licences</a></span>
 </footer>
+<dialog id="news" aria-labelledby="news-title">
+<h2 id="news-title">Fresh from the chem lab!</h2>
+<p class="dim">24 December 2026. You asked, we mixed. Thank you for all the notes!</p>
+<ul>
+<li><img src="img/objects-misc-books-book_icon.png" alt=""><div><b>More than one way to cook</b><br>Phenylpiperidine has its Cognizine recipe now, and 7 more chemicals got their other recipes too. Swap between them at the top of the page.</div></li>
+<li><img src="img/objects-specific-chemistry-beaker-beaker.png" alt=""><div><b>Bye bye, 79u</b><br>Recipes now stick to nice round numbers whenever they can, so there is much less tapping the 1u button. If a step leaves a little extra, it tells you.</div></li>
+<li><img src="img/objects-materials-ingots-gold.png" alt=""><div><b>Just tell it how much</b><br>New 30u, 60u, 120u and 240u buttons. Pick one and get the closest batch, no beaker maths.</div></li>
+<li><img src="img/objects-power-light_bulb-normal.png" alt=""><div><b>Ratios!</b><br>One click turns any recipe into simple parts, like 1 + 1 + 1. Handy for jug mixing.</div></li>
+<li><img src="img/objects-fun-plushies-lizard-icon.png" alt=""><div><b>Talk to us</b><br>Spotted something weird? Press Feedback and tell us. Weh!</div></li>
+</ul>
+<form method="dialog" class="choices"><button class="main">Back to mixing</button></form>
+</dialog>
+<dialog id="feedback" aria-labelledby="feedback-title">
+<h2 id="feedback-title">Feedback</h2>
+<label for="feedback-words">A wrong amount, a missing recipe, an idea: anything helps.</label>
+<textarea id="feedback-words" rows="6" maxlength="1500"></textarea>
+<p class="dim">Sent along with it:</p>
+<pre id="feedback-context" class="dim"></pre>
+<p class="dim">GitHub needs an account and the report is public. Without one, copy it and paste it on Discord.</p>
+<div class="choices"><button data-send="close">Cancel</button><button data-send="copy">Copy for Discord</button>
+<button class="main" data-send="github">Open on GitHub</button></div>
+</dialog>
 <div id="toast" role="status" hidden></div>
 <script src="app.js"></script>
 </body>

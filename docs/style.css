@@ -37,6 +37,12 @@ header { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
     padding: 4px; font-size: 20px; font-weight: bold; margin-right: 2px; appearance: textfield; }
 #amount::-webkit-inner-spin-button { display: none; }
 
+#aims, .variants { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 12px; }
+.variants a { padding: 4px 12px; border-radius: 8px; border: 2px solid transparent; background: var(--card);
+    color: var(--text); font-weight: bold; text-decoration: none; }
+.variants a:hover { background: var(--line); }
+#aims button.on, .variants a.on { border-color: var(--gold); color: var(--gold); background: #454032; }
+
 nav { display: flex; gap: 4px; margin-bottom: 8px; overflow-x: auto; }
 nav a { flex: 1; display: flex; justify-content: center; align-items: center; gap: 6px; padding: 8px 10px;
     border-radius: 8px; color: var(--dim); font-weight: bold; font-size: 15px; text-decoration: none;
@@ -106,6 +112,25 @@ main { display: flex; gap: 12px; align-items: flex-start; }
     padding: 5px 10px; color: var(--c); }
 .extra { background: var(--panel); border-radius: 8px; padding: 9px 12px; margin-bottom: 6px;
     overflow-wrap: anywhere; }
+
+.report { margin-top: 12px; background: none; padding: 4px 0; color: var(--dim); font-weight: normal;
+    text-decoration: underline; }
+dialog { width: min(560px, 94vw); background: var(--panel); color: var(--text); border: 1px solid var(--line);
+    border-radius: 12px; padding: 18px; }
+dialog::backdrop { background: #000a; }
+dialog h2 { margin: 0 0 8px; font: 22px Boxfont, sans-serif; color: var(--gold); }
+#feedback textarea { width: 100%; margin: 8px 0; padding: 8px 12px; resize: vertical; font: inherit;
+    color: inherit; background: var(--card); border: 2px solid transparent; border-radius: 8px; }
+#feedback textarea:focus { border-color: var(--gold); outline: none; }
+#feedback p { margin: 0 0 4px; }
+#feedback pre { margin: 0 0 10px; font: inherit; white-space: pre-wrap; }
+#news ul { list-style: none; margin: 14px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+#news li { display: flex; gap: 12px; align-items: center; padding: 10px 12px; background: var(--card);
+    border-radius: 10px; }
+#news li img { width: 40px; height: 40px; flex: none; }
+#news li b { color: var(--gold); font-size: 15px; }
+.choices { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.choices .main { background: var(--gold); color: var(--bg); }
 
 footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-top: 20px;
     color: var(--dim); font-size: 12px; }

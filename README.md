@@ -12,9 +12,11 @@
 
 ## How to use it
 
-1. Pick your beaker, or type an amount.
+1. Pick your beaker, type its size, or choose how much to make. **Ratios** shows every step in parts.
 2. Search what you need: `bicaridine`, `burns`, `grenade`.
 3. Click it and follow the steps in order.
+
+Some chemicals have more than one recipe: switch between them at the top of the page.
 
 **Copy label** gives you a coloured name to paste into the hand labeler.
 
@@ -51,6 +53,10 @@ node --test
 
 To look at it locally, run `python -m http.server -d docs` and open http://localhost:8000.
 `gen/extras.json` (the curiosities) is not generated: check it against the game after big updates.
+
+## Feedback
+
+Use the **Feedback** button on the site, or [open an issue](https://github.com/mmacedok/ss14-chem-book/issues/new).
 
 ## Credits
 
