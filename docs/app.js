@@ -2,7 +2,7 @@
 
 const LABEL_LIMIT = 50; // The hand labeler refuses a longer paste.
 
-const REPO = "https://github.com/mmacedok/ss14-chem-book";
+const INBOX = "https://cheat-chem-feedback.pages.dev/messages";
 const AIMS = [30, 60, 120, 240]; // The amounts chemists usually make.
 
 const esc = (words) => String(words).replace(/[&<>"]/g,
@@ -27,10 +27,6 @@ function feedbackContext(data, state, entry) {
     return (entry ? `Recipe: ${entry.name}${variant ? ` (${variant.name})` : ""}, ${amount}\n` : "")
         + `Game files: ${data.version.date} (${data.version.commit})`;
 }
-
-const feedbackUrl = (words, context, entry) => `${REPO}/issues/new?title=`
-    + encodeURIComponent((entry ? entry.name + ": " : "") + words.trim().split("\n")[0].slice(0, 70))
-    + "&body=" + encodeURIComponent(`${words.trim()}\n\n---\n${context}`);
 
 const find = (data, view, id) => data.entries.find((e) => e.v === view && e.id === id);
 
@@ -162,6 +158,7 @@ function renderBlock(data, state, entry, block) {
             + box.before.map(([kind, words]) => note(kind, words)).join("") + "</div>").join("")}</div>`;
     }
     return `<div class="card"><div class="head">${block.card}</div>`
+        + (block.text ? `<div>${esc(block.text)}</div>` : "")
         + block.rows.map((r, i) => reagentRow(data, entry, r, block.under && block.under[i])).join("") + "</div>";
 }
 
@@ -298,30 +295,36 @@ function start() {
         toasting = setTimeout(() => { toast.hidden = true; }, 3500);
     }
 
-    /** Opens the feedback form, about the open recipe if asked from its page. */
-    function askFeedback(about) {
+    /** Opens the feedback form, about the open recipe if there is one. */
+    function askFeedback() {
         const dialog = byId("feedback");
-        dialog.about = about;
-        byId("feedback-context").textContent = feedbackContext(data, state, about);
+        byId("feedback-context").textContent = feedbackContext(data, state, entry);
+        byId("feedback-problem").textContent = "";
         dialog.showModal();
     }
 
-    function sendFeedback(where) {
-        const box = byId("feedback-words"), dialog = byId("feedback");
+    /** Keeps what was written until it is known to be saved. */
+    async function sendFeedback(button) {
+        const box = byId("feedback-words"), problem = byId("feedback-problem");
         if (!box.value.trim()) return box.focus();
-        const context = byId("feedback-context").textContent;
-        const sent = () => {
-            box.value = "";
-            dialog.close();
-        };
-        if (where === "github") {
-            window.open(feedbackUrl(box.value, context, dialog.about), "_blank", "noopener");
-            return sent();
+        button.disabled = true;
+        button.textContent = "Sending...";
+        problem.textContent = "";
+        try {
+            const reply = await fetch(INBOX, { method: "POST", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ words: box.value, context: byId("feedback-context").textContent }) });
+            if (reply.status === 429) problem.textContent = "That is a lot of feedback! Try again in an hour.";
+            else if (!reply.ok) throw new Error(reply.status);
+            else {
+                box.value = "";
+                byId("feedback").close();
+                say("Sent. Thank you!");
+            }
+        } catch {
+            problem.textContent = "It could not be sent. Your text is still here: try again.";
         }
-        navigator.clipboard.writeText(`${box.value.trim()}\n${context}`).then(() => {
-            sent();
-            say("Copied. Paste it in the Discord thread.");
-        }, () => { byId("feedback-context").textContent = "The browser did not allow copying. Copy the text by hand."; });
+        button.disabled = false;
+        button.textContent = "Send";
     }
 
     function copy(words, ink) {
@@ -347,10 +350,10 @@ function start() {
             if (aim) aimFor(state.aim === Number(aim) ? 0 : Number(aim));
             else aimFor(0, !state.ratio);
             draw();
-        } else if ("feedback" in hit.dataset) askFeedback(hit.closest("#panel") ? entry : null);
+        } else if ("feedback" in hit.dataset) askFeedback();
         else if ("news" in hit.dataset) byId("news").showModal();
         else if (send === "close") byId("feedback").close();
-        else if (send) sendFeedback(send);
+        else if (send) sendFeedback(hit);
         else if (size) resize(Number(size), box);
         else if (fold) {
             if (state.view === "extras") toggle(state.opened, fold, "opened");
@@ -420,4 +423,4 @@ function start() {
 }
 
 if (typeof document !== "undefined") start();
-else module.exports = { colouredLabel, feedbackContext, feedbackUrl, find, pageFor, pageOf, renderExtras, renderList, renderPage, sizeIndex };
+else module.exports = { colouredLabel, feedbackContext, find, pageFor, pageOf, renderExtras, renderList, renderPage, sizeIndex };

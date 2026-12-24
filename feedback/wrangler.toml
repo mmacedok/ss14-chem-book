@@ -1,0 +1,9 @@
+# The feedback box: a Cloudflare Pages project with one function and a D1 database.
+name = "cheat-chem-feedback"
+compatibility_date = "2026-12-01"
+pages_build_output_dir = "public"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "cheat-chem-feedback"
+database_id = "6e7eec27-04b7-40ab-9ee2-9fd75ea5449b"

@@ -58,7 +58,13 @@ To look at it locally, run `python -m http.server -d docs` and open http://local
 
 ## Feedback
 
-Use the **Feedback** button on the site, or [open an issue](https://github.com/mmacedok/ss14-chem-book/issues/new).
+The **Feedback** button on the site sends a message without leaving it. The owner reads them at `inbox.html`, with a key.
+Behind it is `feedback/`, a Cloudflare Pages project with a D1 database. To publish a change to it:
+
+```sh
+cd feedback
+npx wrangler pages deploy
+```
 
 ## Credits
 

@@ -63,13 +63,18 @@ test("asking for an amount makes that amount", () => {
     assert.strictEqual(site.pageFor(data, state({ ratio: true }), file), file.ratio);
 });
 
-test("feedback opens a filled in issue", () => {
+test("feedback says which recipe it is about", () => {
     const entry = site.find(data, "book", "Phenylpiperidine");
-    const context = site.feedbackContext(data, state({ aim: 120 }), entry);
-    assert.match(context, /Phenylpiperidine \(Cognizine\), make 120u/);
-    const url = new URL(site.feedbackUrl("Too hot & wrong\nmore", context, entry));
-    assert.strictEqual(url.searchParams.get("title"), "Phenylpiperidine: Too hot & wrong");
-    assert.ok(url.searchParams.get("body").endsWith(context));
+    assert.match(site.feedbackContext(data, state({ aim: 120 }), entry), /Phenylpiperidine \(Cognizine\), make 120u/);
+});
+
+test("what cannot be mixed says where to get it", () => {
+    for (const id of ["Healium", "Acrileni", "Water"]) {
+        const entry = site.find(data, "book", id);
+        const html = site.renderPage(data, state(), entry, recipe(entry).pages[0]);
+        assert.match(html, /Where to get it/, id);
+        assert.ok(html.includes(entry.under), id);
+    }
 });
 
 test("every tab lists its entries", () => {
@@ -82,10 +87,13 @@ test("every tab lists its entries", () => {
 });
 
 test("the front page asks for the current script and style (run node stamp.js)", () => {
-    assert.strictEqual(stamp.read("index.html"), stamp.stamped());
+    for (const page of stamp.PAGES) assert.strictEqual(stamp.read(page), stamp.stamped(page));
 });
 
-test("the front page's pictures exist", () => check(read("index.html"), "index.html"));
+test("the front page's pictures exist", () => {
+    check(read("index.html"), "index.html");
+    check(read("inbox.html"), "inbox.html");
+});
 
 test("search finds by name and by effect", () => {
     assert.match(site.renderList(data, state({ search: "bicar" })), /Bicaridine/);

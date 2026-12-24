@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Harry's Cheat Chem - Starlight chemistry recipes</title>
 <meta name="description" content="Chemistry recipes for Space Station 14 (Starlight): step by step, for any container size.">
-<link rel="stylesheet" href="style.css?v=04f6c175">
+<link rel="stylesheet" href="style.css?v=54880c42">
 </head>
 <body>
 <header>
@@ -29,14 +29,15 @@
 <span>Unofficial fan reference. <a href="credits.html">Credits and licences</a></span>
 </footer>
 <dialog id="news" aria-labelledby="news-title">
-<h2 id="news-title">Fresh from the chem lab!</h2>
+<h2 id="news-title" tabindex="-1" autofocus>Fresh from the chem lab!</h2>
 <p class="dim">24 December 2026. You asked, we mixed. Thank you for all the notes!</p>
 <ul>
 <li><img src="img/objects-misc-books-book_icon.png" alt=""><div><b>More than one way to cook</b><br>Phenylpiperidine has its Cognizine recipe now, and 7 more chemicals got their other recipes too. Swap between them at the top of the page.</div></li>
 <li><img src="img/objects-specific-chemistry-beaker-beaker.png" alt=""><div><b>Bye bye, 79u</b><br>Recipes now stick to nice round numbers whenever they can, so there is much less tapping the 1u button. If a step leaves a little extra, it tells you.</div></li>
 <li><img src="img/objects-materials-ingots-gold.png" alt=""><div><b>Just tell it how much</b><br>New 30u, 60u, 120u and 240u buttons. Pick one and get the closest batch, no beaker maths.</div></li>
 <li><img src="img/objects-power-light_bulb-normal.png" alt=""><div><b>Ratios!</b><br>One click turns any recipe into simple parts, like 1 + 1 + 1. Handy for jug mixing.</div></li>
-<li><img src="img/objects-fun-plushies-lizard-icon.png" alt=""><div><b>Talk to us</b><br>Spotted something weird? Press Feedback and tell us. Weh!</div></li>
+<li><img src="img/beaker-7a8bf2.png" alt=""><div><b>Where do I even find that?</b><br>Healium, Acrileni and 53 more things you cannot mix now have a page that tells you where to get them.</div></li>
+<li><img src="img/objects-fun-plushies-lizard-icon.png" alt=""><div><b>Talk to us</b><br>Spotted something weird? Press Feedback, write it, send it, keep mixing. Weh!</div></li>
 </ul>
 <form method="dialog" class="choices"><button class="main">Back to mixing</button></form>
 </dialog>
@@ -46,11 +47,10 @@
 <textarea id="feedback-words" rows="6" maxlength="1500"></textarea>
 <p class="dim">Sent along with it:</p>
 <pre id="feedback-context" class="dim"></pre>
-<p class="dim">GitHub needs an account and the report is public. Without one, copy it and paste it on Discord.</p>
-<div class="choices"><button data-send="close">Cancel</button><button data-send="copy">Copy for Discord</button>
-<button class="main" data-send="github">Open on GitHub</button></div>
+<p id="feedback-problem" class="warn" role="alert"></p>
+<div class="choices"><button data-send="close">Cancel</button><button class="main" data-send="send">Send</button></div>
 </dialog>
 <div id="toast" role="status" hidden></div>
-<script src="app.js?v=e8366bdf"></script>
+<script src="app.js?v=fb99f276"></script>
 </body>
 </html>

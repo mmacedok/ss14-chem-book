@@ -9,37 +9,74 @@ from chem import ROOM_TEMP, Solver, _clicks_tuple, presses
 
 # Where things come from when the dispenser does not have them. These win over any reaction.
 SOURCES = {
-    "Plasma": "grind plasma sheets in the reagent grinder",
-    "Uranium": "grind uranium in the reagent grinder",
+    "Plasma": "grind plasma sheets in the reagent grinder. Salvage and cargo have them",
+    "Uranium": "grind uranium in the reagent grinder. Salvage and cargo have it",
     "Vestine": "the syndicate Chemical Synthesis Kit from the uplink (4 TC, 60u)",
-    "Blood": "draw it with a syringe",
+    "Blood": "draw it from a person or an animal with a syringe",
     "WeldingFuel": "drain a welding fuel tank",
     "Water": "any sink or water tank",
     "Zinc": "juice a power cell, or grind brass sheets",
-    "Brass": "grind a wind instrument",
+    "Brass": "grind a saxophone or another wind instrument",
     "GroundBee": "grind a bee or a bee plushie",
-    "Enzyme": "the universal enzyme bottle from the kitchen, or grow bungo",
-    "Fiber": "grind cloth, paper or clothing, or grow cotton",
+    "Enzyme": "the universal enzyme bottle from the kitchen's ChefVend, or grow bungo (exotic seeds "
+              "crate)",
+    "Fiber": "grind cloth, paper or clothing, or grow cotton (seeds in the MegaSeed)",
     "Coffee": "the coffee jug in the drink dispenser",
-    "UncookedAnimalProteins": "grind meat, or grow meatwheat",
-    "Slime": "draw it from a slime or a slime person with a syringe",
-    "ZombieBlood": "only from zombies",
-    "Acrileni": "grow resinfera",
-    "Aloe": "grow aloe",
-    "Artifexium": "grow anomaly berries",
-    "CarpoToxin": "grow koibean, or carp meat",
-    "DevilJuice": "grow evil apples",
-    "Histamine": "grow nettle",
-    "JuiceBanana": "juice bananas",
-    "Omnizine": "ambrosia deus, or an omnizine bottle",
-    "Stellibinin": "grow galaxythistle, or a stellibinin bottle",
-    "Frezon": "condense the gas in a gas condenser",
-    "Healium": "condense the gas in a gas condenser",
-    "Pluoxium": "condense the gas in a gas condenser",
-    "Ulnitranium": "condense the gas in a gas condenser",
-    "ZXA": "condense the gas in a gas condenser",
-    "JuiceThatMakesYouWeh": "a weh bottle, or grind a lizard plushie",
+    "UncookedAnimalProteins": "grind raw meat, or grow meatwheat (a mutation of wheat)",
+    "Slime": "draw it from a slime person with a syringe",
+    "ZombieBlood": "draw it from a zombie with a syringe: only when there is an outbreak",
+    "Acrileni": "grow resinfera (seeds in botany's MegaSeed) and grind it",
+    "Aloe": "grow aloe (seeds in botany's MegaSeed) and grind it",
+    "Artifexium": "grind artifact fragments from science, or anomaly berries (rare seeds)",
+    "CarpoToxin": "grind raw carp meat, or grow koibeans (a mutation of soybeans)",
+    "DevilJuice": "grow devilish apples (a mutation of apples) and grind them",
+    "Histamine": "grow nettles and grind them. Seeds: the exotic seeds crate, sometimes the botanist's "
+                 "locker",
+    "JuiceBanana": "juice bananas. Botany grows them",
+    "Omnizine": "an omnizine bottle, or grow ambrosia deus (a mutation of ambrosia vulgaris)",
+    "Stellibinin": "grow galaxythistle (seeds in botany's MegaSeed) and grind it, or a stellibinin bottle",
+    "Frezon": "a gas: atmos mixes 1 tritium with 50 oxygen and some nitrogen at 73K or less and puts it "
+              "in a gas condenser. Take the liquid with any empty container",
+    "Healium": "a gas: atmos mixes 1 BZ with 11 frezon below 293K and puts it in a gas condenser. Take "
+               "the liquid with any empty container",
+    "Pluoxium": "a gas: atmos mixes 2 carbon dioxide with 1 oxygen below 273K, with tritium or radiation "
+                "and puts it in a gas condenser. Take the liquid with any empty container",
+    "Ulnitranium": "a gas: atmos mixes 2 nitrous oxide with 1 nitrogen below 273K, with tritium or radiation "
+                   "and puts it in a gas condenser. Take the liquid with any empty container",
+    "ZXA": "a gas: atmos mixes 1 BZ with 1 nitrous oxide and some water vapor below 313K and puts it "
+           "in a gas condenser. Take the liquid with any empty container",
+    "JuiceThatMakesYouWeh": "grind a lizard plushie, or find a weh bottle",
 }
+
+# The same for what no reaction worth using makes. Kept apart so that it does not change which recipe is picked.
+FOUND = {
+    "Amatoxin": "grow fly amanita (seeds in the exotic seeds crate, sometimes the botanist's locker) and grind it",
+    "AmmoniaBlood": "draw it from a vox with a syringe",
+    "AvaliBlood": "draw it from an avali or a resomi with a syringe",
+    "Bananadine": "bake a banana peel in the microwave and grind it",
+    "BloodChangeling": "draw it from a changeling with a syringe",
+    "BlueFoamCauser": "put 5u of water in a blue slime extract from xenobiology",
+    "OrangeSmokeCauser": "put 5u of water in an orange slime extract from xenobiology",
+    "Butter": "grind butter from the kitchen's ChefVend",
+    "CocoaPowder": "grow cocoa (seeds in botany's MegaSeed) and grind the beans",
+    "Cornmeal": "the cornmeal bag from the kitchen's ChefVend, or grind corn",
+    "Egg": "crack eggs from the kitchen, or grow them (a mutation of eggplants)",
+    "Flour": "the flour bag from the kitchen, or grind wheat",
+    "FrostOil": "grow chilly peppers (a mutation of chili) and grind them",
+    "Gold": "grind gold bars. Salvage and cargo have them",
+    "Silver": "grind silver bars. Salvage and cargo have them",
+    "Honk": "grind bananium",
+    "JuiceBerry": "juice berries (seeds in botany's MegaSeed)",
+    "JuiceThatMakesYouHew": "grind a drazil plushie, or find a hew bottle",
+    "Milk": "the milk carton from the kitchen's ChefVend, or milk a cow",
+    "MilkGoat": "milk a goat",
+    "MilkSoy": "the soy milk carton from the kitchen's ChefVend, or grind soybeans",
+    "MintExtract": "grow mint (seeds in botany's MegaSeed) and grind it",
+    "Nutriment": "grind almost any food",
+    "Sap": "draw it from a diona with a syringe",
+    "THC": "grow cannabis (seeds in the exotic seeds crate) and grind the leaves",
+}
+WHERE = SOURCES | FOUND
 
 # Harder to get than a few more reactions: only used when nothing else will do.
 CONTRABAND = {"Vestine"}

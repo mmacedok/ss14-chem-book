@@ -27,6 +27,7 @@ DATA, IMG = DOCS / "data", DOCS / "img"
 TEXTURES = RESOURCES / "Textures"
 SIZES = list(range(5, 1201, 5))
 LABEL_LIMIT = 50  # The hand labeler refuses a longer paste.
+FOUND_SECTION = "Found, not mixed"
 COOKBOOK = "From the Antagonist's Cookbook"
 VIEWS = (("auto", "Dispenser only", "Objects/Specific/Chemistry/beaker.rsi/beaker.png"),
          ("book", "Step by step", "Objects/Misc/books.rsi/book_icon.png"),
@@ -57,7 +58,7 @@ STYLES = {
                                                   "Objects/Weapons/Grenades/syndgrenade.rsi/icon.png"]),
 }
 _SAME_STYLE = {
-    "Step by step": ("Materials", "Items", "Needs fuel, uranium or plasma", "Materials, soap and contraband",
+    "Step by step": (FOUND_SECTION, "Materials", "Items", "Needs fuel, uranium or plasma", "Materials, soap and contraband",
                      "Machines and production", "Artifacts", "Slime extracts"),
     SECTIONS["Toxins"]: ("Blasts, smoke and gas", "Heat and gas", "Spill effects"),
     SECTIONS["Botanical"]: ("Food", "Plants", "Floors, breathing and plants"),
@@ -157,9 +158,10 @@ class Book:
             made.append(" + ".join(str(b) for _, b in presses([(reagent, int(amount))])))
         return made
 
-    def source(self, reagent: str) -> list:
-        words = book.SOURCES.get(reagent, "not made by chemistry: grind or find it")
-        return [words[:1].upper() + words[1:]]
+    def source(self, reagent: str) -> str:
+        """Where to get it. Add it to book.FOUND when a game update brings one that is missing."""
+        words = book.WHERE[reagent]
+        return words[:1].upper() + words[1:]
 
     def problem(self, adds) -> str:
         """What the machine would run out of."""
@@ -205,7 +207,7 @@ class Book:
         fetch = [(r, a) for r, a in guide["raw"] if r not in self.solver.base]
         if fetch:
             blocks.append({"card": "Get these first", "rows": [self.row(r, a) for r, a in fetch],
-                           "under": [self.source(r)[0] for r, _ in fetch]})
+                           "under": [self.source(r) for r, _ in fetch]})
         if not guide["steps"]:
             blocks.append({"note": "No reaction makes this.", "k": "dim"})
         used: Counter = Counter()
@@ -270,7 +272,7 @@ class Book:
             card = {"h": f"Container {position}" if len(kit["containers"]) > 1 else "In one container",
                     "mix": [[readable(self.colour(r)), float(a)] for r, a in parts],
                     "rows": [self.row(r, a) for r, a in parts],
-                    "under": [self.source(r)[0] if r in book.SOURCES else "" for r, _ in parts], "before": []}
+                    "under": [self.source(r) if r in book.WHERE else "" for r, _ in parts], "before": []}
             for reagent, amount in parts:
                 if reagent not in self.solver.base and reagent not in book.SOURCES:
                     needed[reagent] = needed.get(reagent, Fraction(0)) + amount
@@ -347,6 +349,14 @@ class Book:
             name = f"{view}-{slug(key)}" + (f".{slug(reaction['id'])}" if reaction else "")
             (DATA / "pages" / f"{name}.json").write_text(
                 f'{rest[:-1]},"pages":[{",".join(kept)}]}}', encoding="utf-8")
+
+    def found(self, reagent: str) -> None:
+        """The file of a chemical that is found instead of made: the same page at every size."""
+        page = {"sub": "Found, not mixed",
+                "blocks": [{"card": "Where to get it", "rows": [], "text": self.source(reagent)}]}
+        (DATA / "pages" / f"book-{slug(reagent)}.json").write_text(json.dumps(
+            {"at": [0] * len(SIZES), "yields": [0] * len(SIZES), "ratio": page, "pages": [page]},
+            separators=(",", ":")), encoding="utf-8")
 
     # ------------------------------------------------------------ the list
 
@@ -456,6 +466,11 @@ def main() -> None:
             entries.append(guide.entry("book", reagent, beakers, hidden=True))
             guide.pages("book", reagent)
 
+    for reagent in sorted(guide.wanted & set(book.WHERE)):
+        entries.append(guide.entry("book", reagent, beakers)
+                       | {"section": FOUND_SECTION, "under": guide.source(reagent)})
+        guide.found(reagent)
+
     containers = [{"name": c["name"], "size": c["size"], "img": sprite(c["sprite"])} for c in load_containers()]
     styles = {title: {"colour": colour, "badge": sprite(TEXTURES / badge),
                       "decor": [sprite(TEXTURES / d) for d in decor]}
@@ -465,7 +480,7 @@ def main() -> None:
         "version": version(),
         "containers": containers,
         "views": [{"v": v, "name": name, "img": sprite(TEXTURES / path)} for v, name, path in VIEWS],
-        "order": {"auto": list(SECTIONS.values()) + [OTHER_SECTION], "book": list(SECTIONS.values()) + [OTHER_SECTION],
+        "order": {"auto": list(SECTIONS.values()) + [OTHER_SECTION], "book": [*SECTIONS.values(), OTHER_SECTION, FOUND_SECTION],
                   "kit": [COOKBOOK], "made": list(items.SECTIONS)},
         "styles": styles,
         "reagents": {r: [guide.name(r), readable(guide.colour(r)), beakers(guide.colour(r))]
