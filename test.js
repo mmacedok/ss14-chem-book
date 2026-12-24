@@ -21,7 +21,7 @@ const recipe = (entry, variant = "") => JSON.parse(
 /** No missing values, and every picture and recipe link leads somewhere. */
 function check(html, where) {
     assert.doesNotMatch(html, /undefined|NaN|\[object|null/, where);
-    for (const [, src] of html.matchAll(/src="([^"]+)"/g)) {
+    for (const [, src] of html.matchAll(/src="([^"?]+)/g)) {
         assert.ok(fs.existsSync(path.join(docs, src)), `${where}: ${src}`);
     }
     for (const [, view, id] of html.matchAll(/href="#\/(\w+)\/([^"]+)"/g)) {
