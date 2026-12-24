@@ -99,6 +99,9 @@ main { display: flex; gap: 12px; align-items: flex-start; }
 .row .name { flex: 1; color: var(--c); }
 .row .presses { color: var(--dim); font-weight: normal; font-size: 12px; }
 .row .qty { font-size: 15px; }
+.doses .row { --c: var(--text); }
+.doses .good { color: var(--good); }
+.doses .warn { color: var(--warn); }
 .step-title { display: flex; align-items: center; gap: 8px; font-weight: bold; font-size: 16px; }
 .step-title .name { flex: 1; color: var(--c); }
 .tick { width: 28px; height: 28px; flex: none; padding: 0; border-radius: 14px; background: var(--line); }

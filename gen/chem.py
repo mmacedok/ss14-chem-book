@@ -26,6 +26,10 @@ _RE_COLOR = re.compile(r"#([0-9a-fA-F]{6})")
 _CANCELLED = object()
 
 
+class Cleared(list):
+    """A list of a partial prototype that replaces the original instead of adding to it."""
+
+
 def _yaml():
     """Import PyYAML and configure the C loader only when actually parsing YAML files."""
     global _YAML_LOADER
@@ -41,7 +45,10 @@ def _yaml():
             if isinstance(node, yaml.MappingNode):
                 return loader.construct_mapping(node, deep=True) | {"!type": suffix.removeprefix("type:")}
             if isinstance(node, yaml.SequenceNode):
-                return loader.construct_sequence(node, deep=True)
+                items = loader.construct_sequence(node, deep=True)
+                return Cleared(items) if suffix == "Clear" else items
+            if suffix == "PartialOnly":
+                return "partial " + loader.construct_scalar(node)
             # A bare tag with no fields still names its class.
             return loader.construct_scalar(node) or {"!type": suffix.removeprefix("type:")}
 
@@ -332,17 +339,36 @@ def load_containers(resources: Path = RESOURCES) -> list[dict]:
     return found
 
 
+def _apply_partials(reagents: list[tuple[Path, dict]], partials: list[dict]) -> None:
+    """Starlight's changes to what the base game's reagents do: effects are added, unless the list is cleared."""
+    by_id = {raw["id"]: raw for _, raw in reagents}
+    for partial in partials:
+        if not (raw := by_id.get(partial["id"])):
+            continue
+        stages = raw.setdefault("metabolisms", {})
+        for stage, changes in (partial.get("metabolisms") or {}).items():
+            merged = stages[stage] = dict(stages.get(stage) or {})
+            for key, value in changes.items():
+                if key == "effects":
+                    if any("!type" not in e or e["!type"] in ("Remove", "Clear") for e in value):
+                        raise ValueError(f"{partial['id']}: a kind of partial effect this cannot merge")
+                    kept = [] if isinstance(value, Cleared) else merged.get("effects") or []
+                    value = [*kept, *value]
+                merged[key] = value
+
+
 def _scan_reagents_and_reactions(root: Path) -> tuple[list[tuple[Path, dict]], list[tuple[Path, dict]]]:
     """Single pass over Prototypes/*.yml to load both reagents and reactions without caching file texts."""
     reagents: list[tuple[Path, dict]] = []
     reactions: list[tuple[Path, dict]] = []
-    re_reagent = re.compile(r"^- type: reagent\s*$", re.M)
+    partials: list[dict] = []
+    re_reagent = re.compile(r"^- type: (?:!PartialOnly )?reagent\s*$", re.M)
     re_reaction = re.compile(r"^- type: reaction\s*$", re.M)
     yaml_mod = None
     loader = None
     for path in _walk_files(root, ".yml"):
         raw_bytes = path.read_bytes()
-        has_r = b"- type: reagent" in raw_bytes
+        has_r = b"- type: reagent" in raw_bytes or b"- type: !PartialOnly reagent" in raw_bytes
         has_x = b"- type: reaction" in raw_bytes
         if not has_r and not has_x:
             continue
@@ -357,8 +383,13 @@ def _scan_reagents_and_reactions(root: Path) -> tuple[list[tuple[Path, dict]], l
             kind = raw.get("type")
             if want_r and kind == "reagent":
                 reagents.append((path, raw))
+            elif kind == "partial reagent":
+                partials.append(raw)
+            elif kind == "partial reaction":
+                raise ValueError(f"{path}: partial reactions are not merged")
             elif want_x and kind == "reaction":
                 reactions.append((path, raw))
+    _apply_partials(reagents, partials)
     return reagents, reactions
 
 

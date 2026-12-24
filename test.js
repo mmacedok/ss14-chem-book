@@ -68,6 +68,14 @@ test("feedback says which recipe it is about", () => {
     assert.match(site.feedbackContext(data, state({ aim: 120 }), entry), /Phenylpiperidine \(Cognizine\), make 120u/);
 });
 
+test("chemicals say how much 1u heals and hurts", () => {
+    const { doses } = site.find(data, "auto", "Bicaridine");
+    assert.deepStrictEqual(doses[0], { h: "Heals", k: "good", rows: [["Brute", "3"]] });
+    assert.strictEqual(doses[1].h, "Hurts from 15u in the body");
+    // Starlight changes this one: without its files the overdose is missing.
+    assert.strictEqual(site.find(data, "auto", "Tricordrazine").od, 40);
+});
+
 test("what cannot be mixed says where to get it", () => {
     for (const id of ["Healium", "Acrileni", "Water"]) {
         const entry = site.find(data, "book", id);

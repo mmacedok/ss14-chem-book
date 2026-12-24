@@ -162,11 +162,20 @@ function renderBlock(data, state, entry, block) {
         + block.rows.map((r, i) => reagentRow(data, entry, r, block.under && block.under[i])).join("") + "</div>";
 }
 
+/** What 1u of a chemical heals and hurts. */
+const doseCard = (entry) => `<div class="card doses"><div class="head">What 1u does`
+    + ` <span class="dim">over ${entry.lasts}s</span></div>` + entry.doses.map((dose) =>
+        `<div class="group ${dose.k}">${esc(dose.h)}</div>` + dose.rows.map(([words, amount]) =>
+            `<div class="row"><span class="name">${esc(words)}</span><span class="qty">${esc(amount)}</span></div>`)
+            .join("")).join("")
+    + (new Set(entry.doses.map((dose) => dose.k)).size < entry.doses.length
+        ? '<div class="dim">Lines that apply at the same time add up.</div>' : "") + "</div>";
+
 /** Everything about one chemical, mix or item at the chosen size. */
 function renderPage(data, state, entry, page) {
     const pinned = state.pins.has(entry.v + ":" + entry.k);
     const label = state.labels[entry.v + ":" + entry.k] || entry.label;
-    const first = (entry.good ? note("head", entry.good) : "")
+    const first = (entry.doses ? doseCard(entry) : entry.good ? note("head", entry.good) : "")
         + (entry.od ? note("warn", `Overdose from ${entry.od}u in the body`) : "");
     return `<div class="title" style="--c:${entry.ink}"><img src="${entry.img}" alt="">`
         + `<div><h1>${esc(entry.name)}</h1><div class="head">${page.sub}</div></div>`

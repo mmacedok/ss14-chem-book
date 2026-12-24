@@ -395,6 +395,8 @@ class Book:
             made |= {"name": self.name(key), "under": fact.short + dose, "about": [fact.good, fact.bad],
                      "section": SECTIONS.get(self.solver.groups[key][0], OTHER_SECTION), "img": beakers(colour),
                      "good": f"{fact.good} {fact.bad}".strip(), "od": fact.overdose, "desc": fact.description}
+            if fact.doses:
+                made |= {"doses": fact.doses, "lasts": number(fact.lasts)}
         if view in ("auto", "book") and (variants := self.variants(key)):
             made["variants"] = variants
         if view == "auto":
