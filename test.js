@@ -86,7 +86,7 @@ test("what cannot be mixed says where to get it", () => {
 });
 
 test("every tab lists its entries", () => {
-    for (const { v } of data.views.filter((view) => view.v !== "extras")) {
+    for (const { v } of data.views.filter((view) => !["extras", "learn"].includes(view.v))) {
         const html = site.renderList(data, state({ view: v }));
         check(html, v);
         assert.match(html, /class="tile/, v);
@@ -141,6 +141,25 @@ test("every pick of medicines has a build, and its reactors get all they ask for
         assert.strictEqual(build.machines.length, build.at.length, entry.under);
     }
     assert.strictEqual(site.find(data, "blueprint", "4096"), undefined);
+});
+
+test("Build & Learn lists the lessons and a blueprint opens in the sandbox as it is on its page", async () => {
+    const html = site.renderLearn(data);
+    check(html, "learn");
+    for (const { id } of data.lessons) assert.ok(html.includes(`build/#l=${id}"`), id);
+    assert.ok(fs.existsSync(path.join(docs, "build/index.html")));
+    for (const entry of [site.find(data, "blueprint", "15"), site.find(data, "plumbing", "Fresium")]) {
+        const build = site.sandboxBuild(data, entry);
+        const { machines } = site.plumbingPage(data, state(), entry).blocks.find((b) => b.build);
+        const named = { Synthesizer: "sy", Reactor: "re", Input: "s", "Inline filter": "f" };
+        for (const [is, key] of Object.entries(named)) {
+            const proto = "Plumbing" + (is === "Inline filter" ? "InlineFilter" : is);
+            const found = build.filter((piece) => piece.p === proto);
+            assert.strictEqual(found.length, machines.filter((m) => m.is === is).length, is);
+            assert.ok(found.every((piece) => piece[key]), is);
+        }
+        assert.match(await site.sandboxLink(build), /^build\/#b=[\w-]+$/);
+    }
 });
 
 test("a label keeps its colour within the labeler's limit", () => {

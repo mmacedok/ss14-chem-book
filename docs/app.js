@@ -120,6 +120,17 @@ function renderExtras(data, state) {
     }).join("") || `<p class="dim">Nothing matches "${esc(state.search.trim())}".</p>`;
 }
 
+/** The way into the sandbox: its lessons in order, and an empty floor. */
+const renderLearn = (data) => `<div class="learn"><div class="card hero"><img src="sandbox.webp" alt="A build running in the sandbox, with every chemical on its way"><div><h1>Build &amp; Learn</h1>`
+    + `<p>Build plumbing right here, with the game's own machines and rules, and watch every chemical flow. `
+    + `It works on a phone too, and nothing you do can blow up the station.</p>`
+    + `<div class="choices"><a class="main" href="build/#l=${data.lessons[0].id}">Start with the first lesson</a>`
+    + `<a href="build/">Open the sandbox</a></div></div></div>`
+    + `<div class="tiles">${data.lessons.map(({ id, title, brief }, i) => `<a class="tile lesson" style="--c:#5999ff" href="build/#l=${id}">`
+        + `<span class="icon">${i + 1}</span><span class="words"><b>${esc(title)}</b><small>${esc(brief)}</small></span></a>`).join("")}</div>`
+    + `<p class="dim">The medicine lessons use builds and recipes by Waiter, from "Big Fred's complete guide to plumbing". `
+    + `<a href="build/credits.html">Everyone who made this possible</a></p></div>`;
+
 function reagentRow(data, entry, [reagent, amount, presses], under = "") {
     const [name, ink, img] = data.reagents[reagent];
     const page = pageOf(data, reagent);
@@ -152,6 +163,7 @@ function stepCard(data, state, entry, step, number) {
 
 function renderBlock(data, state, entry, block) {
     if (block.build) return buildCard(data, block);
+    if (block.sandbox) return '<button class="main" data-sandbox>Try it in the sandbox</button>';
     if ("pick" in block) return pickCard(data, block.pick);
     if (block.list) {
         return `<div class="card"><div class="head">${esc(block.list)}</div>`
@@ -250,7 +262,7 @@ function buildPage(data, plan, targets, size) {
     const need = [[synthesizers.length, "synthesizer"], [byHand.length, "input"], [reactors.length, "reactor"],
         [Number(loop), "inline filter"], [1, "smart dispenser"]].filter(([n]) => n).map(([n, word]) => counted(n, word)).join(", ");
     const blocks = [...notes.map((words) => ({ note: words, k: "alert" })),
-        { build: need, img: `img/plumbing-${shape}.png`, machines, size: shapes[shape].size, at: shapes[shape].machines },
+        { build: need, shape, img: `img/plumbing-${shape}.png`, machines, size: shapes[shape].size, at: shapes[shape].machines },
         { boxes: reactors.map((r, i) => ({ h: `Reactor ${first + i}: ${name(r.makes)}`,
             mix: r.needs.map(([asked, amount]) => [data.reagents[asked][1], amount]),
             rows: r.needs.map(([asked, amount]) => [asked, `${amount}u`]), under: [],
@@ -261,7 +273,7 @@ function buildPage(data, plan, targets, size) {
                 + (wanted[r] > holds.input ? ` An input holds ${holds.input}u, so refill it.` : "")) });
     }
     const seconds = plan.seconds < 90 ? `${plan.seconds} seconds` : `${Math.round(plan.seconds / 60)} minutes`;
-    blocks.push({ list: "How to put it together", items: [
+    blocks.push({ sandbox: true }, { list: "How to put it together", items: [
         "Copy the picture, each piece turned like there. Red sides take in, blue sides give out, and pieces that touch are joined.",
         synthesizers.length && "Pick the chemical in each synthesizer.",
         loop && `Add only ${everything} to the inline filter. It is the only way out: all the rest goes round until a reactor takes it.`,
@@ -269,6 +281,29 @@ function buildPage(data, plan, targets, size) {
         byHand.length && "Pour what you brought into its input.",
     ].filter(Boolean), after: `Tested in the simulator: the first 60u${each} take about ${seconds}.` });
     return { sub: single ? `${units(makes)} in ${times} batch${times === 1 ? "" : "es"}` : shapes[shape].size.join(" x ") + " tiles", blocks };
+}
+
+/** A build the way the sandbox reads it, set up and with its inputs full. */
+function sandboxBuild(data, entry) {
+    const { plans, shapes } = data.builds, targets = entry.v === "plumbing" ? [entry.k] : medicinesOf(data.builds, entry.id);
+    const plan = entry.v === "plumbing" ? plans[entry.k] : blueprintPlan(data.builds, entry.id).plan;
+    const { machines, shape } = buildPage(data, plan, targets, 60).blocks.find((b) => b.build);
+    const { machines: at, pieces } = shapes[shape];
+    const room = 293.15, top = Math.max(...pieces.map(([, , y]) => y)), cents = (list) => list.map(([id, u]) => [id, Math.round(u * 100)]);
+    const settings = [...plan.synthesizers.map((id) => ({ sy: { on: true, id } })),
+        ...plan.byHand.map((id) => ({ s: { input: { contents: cents([[id, data.builds.holds.input]]), temperature: room } } })),
+        ...plan.reactors.map((r) => ({ re: { on: true, t: r.kelvin || room, ids: cents(r.needs) } })), { f: { on: true, ids: targets } }];
+    return pieces.map(([p, x, y, r]) => {
+        const number = at.findIndex(([mx, my]) => mx === x && top - my === y);
+        return { p, x, y, r, ...(number >= 0 && machines[number].is !== "Smart dispenser" ? settings[number] : {}) };
+    });
+}
+
+/** The address that carries a build: deflated JSON, as in the sandbox's own links. */
+async function sandboxLink(build) {
+    const packed = await new Response(new Blob([JSON.stringify(build)]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer();
+    const text = btoa(String.fromCharCode(...new Uint8Array(packed)));
+    return "build/#b=" + text.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
 /** The page of a chemical's build or of a blueprint. An amount to make counts like a container of that size. */
@@ -359,12 +394,16 @@ function start() {
     let data, entry = null, shown = null, asked = 0, toasting;
 
     function drawList() {
-        byId("list").innerHTML = state.view === "extras" ? renderExtras(data, state) : renderList(data, state);
+        byId("list").innerHTML = state.view === "extras" ? renderExtras(data, state)
+            : state.view === "learn" && !state.search.trim() ? renderLearn(data) : renderList(data, state);
     }
 
     function drawChrome() {
         byId("tabs").innerHTML = data.views.map((v) => `<a href="#/${v.v}" class="${v.v === state.view
-            && !state.search ? "on" : ""}"><img src="${v.img}" alt="">${v.name}</a>`).join("");
+            && !state.search ? "on" : ""}"><img src="${v.img}" alt="">${esc(v.name)}</a>`).join("");
+        const tab = byId("tabs").querySelector(".on");
+        if (tab) byId("tabs").scrollLeft = tab.offsetLeft - (byId("tabs").clientWidth - tab.offsetWidth) / 2;
+        for (const id of ["strip", "aims"]) byId(id).hidden = state.view === "learn" && !entry; // Nothing to measure there.
         const bySize = !state.aim && !state.ratio;
         const same = data.containers.filter((c) => c.size === state.size);
         const chosen = same.find((c) => c.name === state.box) || same[0];
@@ -518,7 +557,7 @@ function start() {
     document.addEventListener("click", (event) => {
         const hit = event.target.closest("[data-size],[data-fold],[data-tick],[data-pin],[data-close],"
             + "[data-copy],[data-copy-label],[data-reset],[data-aim],[data-ratio],[data-feedback],[data-news],"
-            + "[data-send]");
+            + "[data-send],[data-sandbox]");
         if (!hit) return;
         const { size, box, fold, tick, copy: words, ink, aim, send } = hit.dataset;
         if (aim || "ratio" in hit.dataset) {
@@ -526,7 +565,8 @@ function start() {
             if (aim) aimFor(state.aim === Number(aim) ? 0 : Number(aim));
             else aimFor(0, !state.ratio);
             draw();
-        } else if ("feedback" in hit.dataset) askFeedback();
+        } else if ("sandbox" in hit.dataset) sandboxLink(sandboxBuild(data, entry)).then((link) => { location.href = link; });
+        else if ("feedback" in hit.dataset) askFeedback();
         else if ("news" in hit.dataset) byId("news").showModal();
         else if (send === "close") byId("feedback").close();
         else if (send) sendFeedback(hit);
@@ -599,4 +639,4 @@ function start() {
 }
 
 if (typeof document !== "undefined") start();
-else module.exports = { blueprintPlan, colouredLabel, feedbackContext, find, pageFor, pageOf, plumbingPage, renderExtras, renderList, renderPage, sizeIndex };
+else module.exports = { blueprintPlan, colouredLabel, feedbackContext, find, pageFor, pageOf, plumbingPage, renderLearn, sandboxBuild, sandboxLink, renderExtras, renderList, renderPage, sizeIndex };

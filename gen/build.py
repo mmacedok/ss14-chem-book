@@ -33,6 +33,7 @@ COOKBOOK = "From the Antagonist's Cookbook"
 VIEWS = (("auto", "Dispenser only", "Objects/Specific/Chemistry/beaker.rsi/beaker.png"),
          ("book", "Step by step", "Objects/Misc/books.rsi/book_icon.png"),
          ("plumbing", "Plumbing", "_Starlight/Structures/Piping/Plumbing/plumbers.rsi/reaction_chamber.png"),
+         ("learn", "Build & Learn", "_Starlight/Objects/Tools/rpld.rsi/icon.png"),
          ("kit", "Mixes", "Objects/Weapons/Grenades/grenade.rsi/icon.png"),
          ("made", "Items", "Objects/Materials/Sheets/other.rsi/plastic.png"),
          ("extras", "Curiosities", "Objects/Power/light_bulb.rsi/normal.png"))
@@ -524,6 +525,7 @@ def main() -> None:
                      for r in sorted(guide.wanted)},
         "entries": entries,
         "extras": guide.extras(entries),
+        "lessons": json.loads((DOCS / "build/lessons.json").read_text(encoding="utf-8")),  # From gen/sandbox.py.
     }
     (DATA / "index.json").write_text(json.dumps(index, separators=(",", ":")), encoding="utf-8")
 

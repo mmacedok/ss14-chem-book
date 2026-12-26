@@ -27,6 +27,7 @@ Some chemicals have more than one recipe: switch between them at the top of the 
 | <img src="docs/img/objects-specific-chemistry-beaker-beaker.png" width="24" alt=""> | **Dispenser only** | 25 chemicals the dispenser makes on its own, with the order to press |
 | <img src="docs/img/objects-misc-books-book_icon.png" width="24" alt=""> | **Step by step** | 105 everything that needs several beakers, heat or other ingredients |
 | <img src="docs/img/_starlight-structures-piping-plumbing-plumbers-reaction_chamber.png" width="24" alt=""> | **Plumbing** | the machines that make 123 chemicals by themselves, and the smallest build for any pick of 12 medicines |
+| <img src="docs/img/_starlight-objects-tools-rpld-icon.png" width="24" alt=""> | **Build & Learn** | a plumbing sandbox with the game's machines and rules, and 19 lessons |
 | <img src="docs/img/objects-weapons-grenades-grenade-icon.png" width="24" alt=""> | **Mixes** | 15 medical mixes and grenades |
 | <img src="docs/img/objects-materials-sheets-other-plastic.png" width="24" alt=""> | **Items** | 51 plastic, gold bars, soap, foam, smoke and more |
 | <img src="docs/img/objects-power-light_bulb-normal.png" width="24" alt=""> | **Curiosities** | the strange things chemistry can do |
@@ -55,7 +56,7 @@ node --test
 After changing `docs/app.js` or `docs/style.css`, run `node stamp.js`.
 
 To look at it locally, run `python -m http.server -d docs` and open http://localhost:8000.
-`gen/plumbing` (the builds) comes from the plumbing simulator: with its folder, `SS14-Plumbing`, next to this one, `python gen/plumbing.py` makes it again.
+`docs/build` (the sandbox) and `gen/plumbing` (the builds) come from the plumbing simulator: with its folder, `SS14-Plumbing`, next to this one, `python gen/sandbox.py` and `python gen/plumbing.py` make them again. Do it before `gen/build.py`.
 `gen/extras.json` (the curiosities) is not generated: check it against the game after big updates.
 
 ## Feedback
