@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import math
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -24,6 +25,8 @@ PLANS: dict[str, dict] = _DATA["plans"]
 GROUPS: dict = _DATA["groups"]  # Builds that make several medicines at once.
 SHAPES: dict[str, dict] = _DATA["shapes"]  # Of each picture: its size in tiles and where each machine is.
 MEDICINES: list[str] = GROUPS["medicines"]
+_LESSONS = FOLDER / "lessons.json"
+LESSONS: list[dict] = json.loads(_LESSONS.read_text(encoding="utf-8")) if _LESSONS.exists() else []  # Of the sandbox.
 FILTER_HOLDS = 10
 # The ready-made picks: (name, medicines). A blueprint's key is a number with a bit for each medicine it makes.
 SETS = (("Brute set", ("Bicaridine", "Lacerinol", "Puncturase", "Bruizine")),
@@ -193,6 +196,7 @@ def main() -> None:
         recipes = Path(temporary) / "recipes.json"
         recipes.write_text(json.dumps({"targets": targets, "made": made}), encoding="utf-8")
         subprocess.run([sys.executable, project / "gen/plans.py", recipes, FOLDER], check=True)
+    shutil.copy(project / "dist/lessons.json", _LESSONS)
 
 
 if __name__ == "__main__":

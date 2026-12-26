@@ -457,6 +457,10 @@ function start() {
 
     function route() {
         const [, view, id, variant] = location.hash.split("/");
+        if (view === "try") { // #/try/<page>, a short link to a build in the sandbox. Chem Solver uses it.
+            const build = find(data, id, variant);
+            if (build) return void sandboxLink(sandboxBuild(data, build)).then((link) => location.replace(link));
+        }
         const known = view === "blueprint" || data.views.some((v) => v.v === view) ? view : "auto";
         const list = known === "blueprint" ? "plumbing" : known;
         entry = id ? find(data, known, id) || null : null;

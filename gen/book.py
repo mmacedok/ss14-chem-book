@@ -217,15 +217,23 @@ def _fill_order(solver: Solver, step: dict) -> list[tuple[str, int]] | None:
         return None
     heated = step["min_temp"] > ROOM_TEMP
     wanted = {k for k, _ in inputs} if heated else set(step["products"])
-    int_inputs = [(k, int(a)) for k, a in inputs]
-    for order in itertools.permutations(int_inputs):
+    for order in _press_orders([(k, int(a)) for k, a in inputs]):
         pressed_100 = [(k, b * 100) for k, amt in order for b in _clicks_tuple(amt)]
         # Press by press, as the dispenser adds them: a block can react differently.
         beaker, _, hazard = solver._simulate_fast(pressed_100, stop_on_hazard=True)
         # A heated step must sit untouched until the heater; any other must turn into its products by itself.
         if not hazard and set(beaker) == wanted:
-            return list(order)
+            return order
     return None
+
+
+def _press_orders(amounts: list[tuple[str, int]]):
+    """Every order of the ingredients, each whole at once, then cut into equal rounds: a whole block of one
+    ingredient can react with what the earlier ones already made."""
+    common = math.gcd(*(a for _, a in amounts))
+    for rounds in (n for n in range(1, common + 1) if common % n == 0):
+        for order in itertools.permutations((k, a // rounds) for k, a in amounts):
+            yield list(order) * rounds
 
 
 def _add_on(solver: Solver, step: dict, catalysts: dict) -> dict | None:
@@ -246,8 +254,16 @@ def _add_on(solver: Solver, step: dict, catalysts: dict) -> dict | None:
     fast_others = [(k, a.numerator * (100 // a.denominator)) for k, a in others] if all(
         100 % a.denominator == 0 for _, a in others
     ) else None
-    for first in (True, False) if others else (False,):
-        for order in itertools.permutations(int_ours):
+    # A step with side effects goes off when the last thing lands: that must be by hand, not mid-clicking.
+    goes_off = bool(step["effects"])
+    for first in (False,) if goes_off or not others else (True, False):
+        for order in _press_orders(int_ours):
+            if goes_off and others:
+                pressed_100 = [(k, b * 100) for k, amt in order for b in _clicks_tuple(amt)]
+                beaker, _, hazard = solver._simulate_fast(pressed_100, stop_on_hazard=True)
+                if not hazard and set(beaker) == {k for k, _ in order}:
+                    return {"adds": order, "others": others, "first": False}
+                continue
             if fast_others is not None:
                 pressed_100 = [(k, b * 100) for k, amt in order for b in _clicks_tuple(amt)]
                 seq = fast_others + pressed_100 if first else pressed_100 + fast_others
@@ -257,7 +273,7 @@ def _add_on(solver: Solver, step: dict, catalysts: dict) -> dict | None:
                 pressed = [(k, Fraction(b)) for k, b in presses(adds)]
                 beaker, _, hazard = solver.simulate(others + pressed if first else pressed + others)
             if not hazard and set(beaker) - cat_set == wanted:
-                return {"adds": list(order), "others": others, "first": first}
+                return {"adds": order, "others": others, "first": first}
     return None
 
 
@@ -370,7 +386,8 @@ def _whole_batch(amounts: list[Fraction]) -> Fraction:
     return Fraction(math.lcm(*(a.denominator for a in amounts)), math.gcd(*(a.numerator for a in amounts)))
 
 
-def _with_leftovers(solver: Solver, order: list[str], chosen: dict, limit: Fraction, capacity: int) -> dict | None:
+def _with_leftovers(solver: Solver, order: list[str], chosen: dict, limit: Fraction, capacity: int,
+                    share: Fraction = Fraction(3, 4)) -> dict | None:
     """Amounts for the last reagent of the order where every step is rounded up to something that can be measured.
 
     Steps made only at the dispenser go in fives and the others in whole units. None if no batch fits.
@@ -384,7 +401,7 @@ def _with_leftovers(solver: Solver, order: list[str], chosen: dict, limit: Fract
     for pace in (5, 1):
         last = batch(target, pace)
         for count in range(math.floor(limit / last), 0, -1):
-            if count * last < limit * 3 / 4:
+            if count * last < limit * share:
                 break
             total = {name: Fraction(0) for name in order}
             total[target] = count * last
@@ -427,6 +444,8 @@ def _best_size(solver: Solver, order: list[str], chosen: dict, unit: dict, limit
     # Whole units everywhere if such a batch fits, else whole dispenser presses, else the exact fraction.
     whole = [b for b in (exact, _whole_batch(pressed)) if b <= limit][:1]
     if not whole:
+        if total := _with_leftovers(solver, order, chosen, limit, capacity, Fraction(0)):
+            return total[order[-1]], total, _steps(solver, order, chosen, total, Fraction(1))
         size = Fraction(math.floor(limit * 100), 100)
         return size, scaled(size), _steps(solver, order, chosen, unit, size)
     max_fills = sum(
@@ -447,6 +466,11 @@ def _best_size(solver: Solver, order: list[str], chosen: dict, unit: dict, limit
                 best = fills, count * batch, steps
             if fills == max_fills:
                 return best[1], scaled(best[1]), _finalize_steps(solver, chosen, best[2])
+    # Some amounts cannot be dispensed cleanly: rounding steps up, with some left over, may give more buttons.
+    if total := _with_leftovers(solver, order, chosen, limit, capacity):
+        steps = _steps(solver, order, chosen, total, Fraction(1))
+        if sum(bool(s["fill"]) for s in steps) > best[0]:
+            return total[order[-1]], total, steps
     return best[1], scaled(best[1]), _finalize_steps(solver, chosen, best[2])
 
 
@@ -503,6 +527,20 @@ def _notes(solver: Solver, step: dict) -> list[str]:
     elif step["effects"]:
         notes.append("This reaction also drops an item")
     return notes
+
+
+def coloured_label(words: str, rgb: tuple[int, int, int], limit: int = 50) -> str:
+    """The label with the game's colour tag, which counts towards the hand labeler's limit.
+
+    What does not fit goes in this order: the closing tag (the colour then runs to the end of the
+    name), the spaces around |, the middle parts, and only then the end of the text.
+    """
+    tag = "[color=#" + "".join(f"{round(c / 17):x}" for c in rgb) + "]"
+    parts = [part.strip() for part in words.split("|")]
+    tries = [words + "[/color]", words, "|".join(parts)]
+    if len(parts) > 2:
+        tries.append("|".join((parts[0], parts[-1])))
+    return next((tag + text for text in tries if len(tag + text) <= limit), (tag + tries[-1])[:limit])
 
 
 def kit_box(box: list[tuple[str, int]], capacity: int) -> list[tuple[str, Fraction]]:
