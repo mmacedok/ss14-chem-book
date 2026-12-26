@@ -3,6 +3,7 @@
 const LABEL_LIMIT = 50; // The hand labeler refuses a longer paste.
 
 const INBOX = "https://cheat-chem-feedback.pages.dev/messages";
+const NOT_POSSIBLE = "Not possible with plumbing"; // The section of what no plumbing machine can make.
 const AIMS = [30, 60, 120, 240]; // The amounts chemists usually make.
 
 const esc = (words) => String(words).replace(/[&<>"]/g,
@@ -28,7 +29,9 @@ function feedbackContext(data, state, entry) {
         + `Game files: ${data.version.date} (${data.version.commit})`;
 }
 
-const find = (data, view, id) => data.entries.find((e) => e.v === view && e.id === id);
+/** A blueprint's address is a number with a bit for each medicine it makes, so any pick has a page and a link. */
+const find = (data, view, id) => (view === "blueprint" ? blueprintEntry(data, id)
+    : data.entries.find((e) => e.v === view && e.id === id));
 
 /** The page that tells how to make a reagent, if there is one. */
 const pageOf = (data, reagent) => data.entries.find((e) => e.k === reagent && e.v === "auto")
@@ -58,12 +61,14 @@ function rank(entry, wanted) {
 /** The sections of the list: [title, entries], in the order shown. */
 function sections(data, state) {
     const byName = data.entries.filter((e) => !e.hidden).sort((a, b) => a.name.localeCompare(b.name));
+    const blueprints = ["0", ...data.builds.sets.map((s) => s.id)].map((id) => blueprintEntry(data, id));
     const wanted = state.search.trim().toLowerCase();
     if (wanted) {
-        return data.views.map((view) => [view.name, byName.filter((e) => e.v === view.v && rank(e, wanted) !== null)
+        const all = [...blueprints, ...byName];
+        return data.views.map((view) => [view.name, all.filter((e) => (e.v === "blueprint" ? "plumbing" : e.v) === view.v && rank(e, wanted) !== null)
             .sort((a, b) => rank(a, wanted) - rank(b, wanted))]).filter(([, found]) => found.length);
     }
-    const mine = byName.filter((e) => e.v === state.view);
+    const mine = [...(state.view === "plumbing" ? blueprints : []), ...byName.filter((e) => e.v === state.view)];
     const pinned = (e) => state.pins.has(e.v + ":" + e.k);
     return [["Favourites", mine.filter(pinned)], ...data.order[state.view].map(
         (title) => [title, mine.filter((e) => !pinned(e) && e.section === title)])].filter(([, found]) => found.length);
@@ -146,6 +151,12 @@ function stepCard(data, state, entry, step, number) {
 }
 
 function renderBlock(data, state, entry, block) {
+    if (block.build) return buildCard(data, block);
+    if ("pick" in block) return pickCard(data, block.pick);
+    if (block.list) {
+        return `<div class="card"><div class="head">${esc(block.list)}</div>`
+            + `<ol>${block.items.map((words) => `<li>${esc(words)}</li>`).join("")}</ol>${note("dim", block.after)}</div>`;
+    }
     if (block.note) return note(block.k, block.note);
     if (block.steps) {
         return `<div class="steps">${block.steps.map((s, i) => stepCard(data, state, entry, s, i + 1)).join("")}</div>`;
@@ -171,27 +182,158 @@ const doseCard = (entry) => `<div class="card doses"><div class="head">What 1u d
     + (new Set(entry.doses.map((dose) => dose.k)).size < entry.doses.length
         ? '<div class="dim">Lines that apply at the same time add up.</div>' : "") + "</div>";
 
+// ---------------------------------------------------------------- plumbing. Made here: there are thousands of blueprints.
+
+const medicinesOf = (builds, id) => builds.groups.medicines.filter((_, i) => id >> i & 1);
+const counted = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const units = (amount) => `${Math.round(amount * 100) / 100}u`;
+
+function blueprintEntry(data, id) {
+    if (!/^\d+$/.test(id) || Number(id) >= 2 ** data.builds.groups.medicines.length) return undefined;
+    const made = medicinesOf(data.builds, id);
+    const name = id === "0" ? "Pick your medicines" : (data.builds.sets.find((s) => s.id === id) || { name: "Blueprint" }).name;
+    const names = made.map((m) => data.reagents[m][0]);
+    return { v: "blueprint", k: id, id, name, under: names.join(", ") || "The smallest build for it", about: [names.join(", "), "blueprint"],
+        section: "Blueprints", ink: made.length ? data.reagents[made[0]][1] : "#5999ff", img: data.views.find((v) => v.v === "plumbing").img };
+}
+
+/** The build for a pick of medicines, or why there is none. */
+function blueprintPlan({ plans, groups, holds }, id) {
+    const picked = medicinesOf({ groups }, id);
+    if (!picked.length) return { why: "Pick what you want to make. You get the smallest build that makes all of it." };
+    if (picked.length === 1) return { plan: plans[picked[0]] };
+    if (picked.length > holds.filter) {
+        return { why: `An inline filter lets through ${holds.filter} chemicals at most. Take ${picked.length - holds.filter} out.` };
+    }
+    const found = groups.builds[id];
+    if (!found) return { why: "No build for these worked every time in the simulator. Take one out." };
+    return { plan: { ...found, reactors: found.reactors.map((i) => groups.reactors[i]) } };
+}
+
+/** What goes into each reactor for the amount wanted. A reactor only starts once it has everything it asked for. */
+function batchesOf(plan, targets, size) {
+    const wanted = Object.fromEntries(targets.map((t) => [t, size])), stays = {}, batches = {};
+    for (const reactor of [...plan.reactors].reverse()) { // Each comes after the ones that make its ingredients.
+        const times = batches[reactor.makes] = Math.ceil(wanted[reactor.makes] / reactor.gives - 1e-9);
+        const kept = Object.fromEntries(reactor.keeps);
+        for (const [reagent, asked] of reactor.needs) {
+            const stay = kept[reagent] || 0;
+            wanted[reagent] = (wanted[reagent] || 0) + (asked - stay) * times + stay;
+            if (stay) stays[reagent] = (stays[reagent] || 0) + stay;
+        }
+    }
+    return { batches, wanted, stays };
+}
+
+/** Everything the page says about a build. Machines are numbered like in the picture. */
+function buildPage(data, plan, targets, size) {
+    const { shapes, where, effects, holds } = data.builds;
+    const name = (reagent) => data.reagents[reagent][0];
+    const { reactors, synthesizers, byHand } = plan;
+    const loop = reactors.some((r) => r.needs.some(([asked]) => reactors.some((other) => other.makes === asked)));
+    const { batches, wanted, stays } = batchesOf(plan, targets, size);
+    const first = synthesizers.length + byHand.length + 1;
+    const everything = targets.map(name).join(", ");
+    const heat = (r) => `Temperature: ${r.kelvin ? r.kelvin + " K" : "leave as it is"}`;
+    const machines = [
+        ...synthesizers.map((r) => ({ makes: r, is: "Synthesizer", tip: [`Set it to ${name(r)}`] })),
+        ...byHand.map((r) => ({ makes: r, is: "Input", tip: [`Pour ${name(r)} into it`] })),
+        ...reactors.map((r) => ({ makes: r.makes, is: "Reactor", tip: [...r.needs.map(([asked, amount]) => `${name(asked)}: ${amount}u`), heat(r)] })),
+        ...(loop ? [{ makes: targets.length === 1 ? targets[0] : null, is: "Inline filter", tip: [`Add only ${everything}`] }] : []),
+        { makes: null, is: "Smart dispenser", tip: [`Fills with ${everything}`] }];
+    const single = targets.length === 1, times = batches[targets[0]];
+    const makes = single ? times * reactors.find((r) => r.makes === targets[0]).gives : size;
+    const each = single ? "" : " of each";
+    const shape = [synthesizers.length, byHand.length, reactors.length, Number(loop)].join("-");
+    const notes = Object.keys(effects).filter((e) => reactors.some((r) => r.effects.includes(e))).map((e) => effects[e]);
+    if (makes > holds.dispenser) notes.push(`The smart dispenser holds ${holds.dispenser}u of a chemical: empty it as it fills.`);
+    const need = [[synthesizers.length, "synthesizer"], [byHand.length, "input"], [reactors.length, "reactor"],
+        [Number(loop), "inline filter"], [1, "smart dispenser"]].filter(([n]) => n).map(([n, word]) => counted(n, word)).join(", ");
+    const blocks = [...notes.map((words) => ({ note: words, k: "alert" })),
+        { build: need, img: `img/plumbing-${shape}.png`, machines, size: shapes[shape].size, at: shapes[shape].machines },
+        { boxes: reactors.map((r, i) => ({ h: `Reactor ${first + i}: ${name(r.makes)}`,
+            mix: r.needs.map(([asked, amount]) => [data.reagents[asked][1], amount]),
+            rows: r.needs.map(([asked, amount]) => [asked, `${amount}u`]), under: [],
+            before: [["head", heat(r)], ["dim", `Makes ${r.gives}u a batch`]] })) }];
+    if (byHand.length) {
+        blocks.push({ card: `Bring by hand, for ${units(makes)}${each}`, rows: byHand.map((r) => [r, units(wanted[r])]),
+            under: byHand.map((r) => where[r] + (stays[r] ? ` ${units(stays[r])} of it stays in the reactor and is never used up.` : "")
+                + (wanted[r] > holds.input ? ` An input holds ${holds.input}u, so refill it.` : "")) });
+    }
+    const seconds = plan.seconds < 90 ? `${plan.seconds} seconds` : `${Math.round(plan.seconds / 60)} minutes`;
+    blocks.push({ list: "How to put it together", items: [
+        "Copy the picture, each piece turned like there. Red sides take in, blue sides give out, and pieces that touch are joined.",
+        synthesizers.length && "Pick the chemical in each synthesizer.",
+        loop && `Add only ${everything} to the inline filter. It is the only way out: all the rest goes round until a reactor takes it.`,
+        `Set ${reactors.length > 1 ? "each reactor" : "the reactor"}: the chemicals, the amounts and the temperature.`,
+        byHand.length && "Pour what you brought into its input.",
+    ].filter(Boolean), after: `Tested in the simulator: the first 60u${each} take about ${seconds}.` });
+    return { sub: single ? `${units(makes)} in ${times} batch${times === 1 ? "" : "es"}` : shapes[shape].size.join(" x ") + " tiles", blocks };
+}
+
+/** The page of a chemical's build or of a blueprint. An amount to make counts like a container of that size. */
+function plumbingPage(data, state, entry) {
+    const size = state.aim || state.size;
+    if (entry.v === "plumbing") {
+        const plan = data.builds.plans[entry.k];
+        return plan ? buildPage(data, plan, [entry.k], size)
+            : { sub: NOT_POSSIBLE, blocks: [{ note: data.builds.notPossible, k: "warn" }] };
+    }
+    const picked = medicinesOf(data.builds, entry.id), { plan, why } = blueprintPlan(data.builds, entry.id);
+    const page = plan ? buildPage(data, plan, picked, size) : { sub: counted(picked.length, "medicine") + " picked", blocks: [{ note: why, k: "dim" }] };
+    return { ...page, blocks: [{ pick: Number(entry.id) }, ...page.blocks] };
+}
+
+const pickCard = (data, picked) => `<div class="card"><div class="head">What do you want to make?</div><div class="picks">`
+    + data.builds.groups.medicines.map((m, i) => `<a href="#/blueprint/${picked ^ (1 << i)}" class="${picked >> i & 1 ? "on" : ""}" `
+        + `style="--c:${data.reagents[m][1]}">${esc(data.reagents[m][0])}</a>`).join("") + "</div></div>";
+
+/** The picture of a build. Each machine in it tells how to set it, and the list under it has the same numbers. */
+function buildCard(data, { build, img, machines, size, at }) {
+    const named = ({ is, makes }) => is + (makes ? ": " + data.reagents[makes][0] : "");
+    return `<div class="card"><div class="head">Machines you need</div><div class="dim">${esc(build)}</div>`
+        + `<div class="build" style="--w:${size[0]};--h:${size[1]}"><img src="${img}" alt="The build, with its machines numbered">`
+        + machines.map((machine, i) => `<button style="--x:${at[i][0]};--y:${at[i][1]}" aria-label="${esc(named(machine))}" `
+            + `data-tip="${esc([`${i + 1}. ${named(machine)}`, ...machine.tip].join("\n"))}"></button>`).join("") + "</div>"
+        + `<div class="dim">Point at a machine, or tap it, to see how to set it.</div>`
+        + `<ol>${machines.map(({ makes, is }) => {
+            if (!makes) return `<li>${esc(is)}</li>`;
+            const [name, ink, beaker] = data.reagents[makes];
+            return `<li><div class="row" style="--c:${ink}"><img src="${beaker}" alt=""><span class="name">${esc(name)}</span>`
+                + `<span class="qty">${esc(is)}</span></div></li>`;
+        }).join("")}</ol></div>`;
+}
+
+/** From a recipe to its plumbing build and back. */
+function otherWay(data, entry) {
+    const other = entry.v === "plumbing" ? pageOf(data, entry.k)
+        : data.entries.find((e) => e.v === "plumbing" && e.k === entry.k && e.section !== NOT_POSSIBLE);
+    return other ? `<a class="other" href="#/${other.v}/${other.id}">Make it ${entry.v === "plumbing" ? "by hand"
+        : "with plumbing"}</a>` : "";
+}
+
 /** Everything about one chemical, mix or item at the chosen size. */
 function renderPage(data, state, entry, page) {
     const pinned = state.pins.has(entry.v + ":" + entry.k);
-    const label = state.labels[entry.v + ":" + entry.k] || entry.label;
+    const label = state.labels[entry.v + ":" + entry.k] || entry.label || "";
     const first = (entry.doses ? doseCard(entry) : entry.good ? note("head", entry.good) : "")
         + (entry.od ? note("warn", `Overdose from ${entry.od}u in the body`) : "");
     return `<div class="title" style="--c:${entry.ink}"><img src="${entry.img}" alt="">`
         + `<div><h1>${esc(entry.name)}</h1><div class="head">${page.sub}</div></div>`
-        + `<button data-pin class="${pinned ? "pinned" : ""}" title="${pinned ? "Remove from" : "Keep in"} favourites">`
-        + `${pinned ? "★" : "☆"}</button><button data-close title="Close this page">✕</button></div>`
+        + (entry.v === "blueprint" ? "" : `<button data-pin class="${pinned ? "pinned" : ""}" title="${pinned ? "Remove from" : "Keep in"} favourites">`
+        + `${pinned ? "★" : "☆"}</button>`) + `<button data-close title="Close this page">✕</button></div>`
         + (entry.variants ? `<div class="variants"><span class="dim">Recipe with</span>${entry.variants.map((v) =>
             `<a href="#/${entry.v}/${entry.id}${v.id && "/" + v.id}" class="${v.id === state.variant ? "on" : ""}">`
             + `${esc(v.name)}</a>`).join("")}</div>` : "")
         + `<div class="blocks">${first}${page.blocks.map((b) => renderBlock(data, state, entry, b)).join("")}`
+        + otherWay(data, entry)
         + (entry.desc ? note("dim", entry.desc) : "") + "</div>"
-        + `<div class="labeler" style="--c:${entry.ink}"><span class="head">Label</span>`
+        + (entry.v === "blueprint" ? "" : `<div class="labeler" style="--c:${entry.ink}"><span class="head">Label</span>`
         + `<span class="dim" id="count">${label.length}/${LABEL_LIMIT}</span>`
         + `<button data-reset ${state.labels[entry.v + ":" + entry.k] ? "" : "hidden"}>Reset</button>`
         + `<button data-copy-label>Copy label</button>`
-        + `<input id="label" maxlength="${LABEL_LIMIT}" value="${esc(label)}" aria-label="Text for the hand labeler">`
-        + "</div><button class=\"report\" data-feedback>Something wrong with this recipe?</button>";
+        + `<input id="label" maxlength="${LABEL_LIMIT}" value="${esc(label)}" aria-label="Text for the hand labeler"></div>`)
+        + "<button class=\"report\" data-feedback>Something wrong with this recipe?</button>";
 }
 
 function start() {
@@ -244,6 +386,14 @@ function start() {
         document.body.classList.toggle("paged", !!entry);
         if (!entry) return;
         const wanted = entry, request = ++asked;
+        const show = (page) => {
+            const place = shown === wanted || shown && shown.v === "blueprint" && wanted.v === "blueprint" ? panel.scrollTop : 0;
+            hideTip();
+            panel.innerHTML = renderPage(data, state, wanted, page);
+            panel.scrollTop = place;
+            shown = wanted;
+        };
+        if (wanted.v === "plumbing" || wanted.v === "blueprint") return show(plumbingPage(data, state, wanted));
         const path = `data/pages/${wanted.v}-${wanted.id}${state.variant && "." + state.variant}.json`;
         try {
             if (!files.has(path)) {
@@ -257,10 +407,7 @@ function start() {
         }
         if (request !== asked) return; // Another page or size was picked meanwhile.
         const file = files.get(path);
-        const place = shown === wanted ? panel.scrollTop : 0;
-        panel.innerHTML = renderPage(data, state, wanted, pageFor(data, state, file));
-        panel.scrollTop = place;
-        shown = wanted;
+        show(pageFor(data, state, file));
     }
 
     function draw() {
@@ -271,13 +418,14 @@ function start() {
 
     function route() {
         const [, view, id, variant] = location.hash.split("/");
-        const known = data.views.some((v) => v.v === view) ? view : "auto";
+        const known = view === "blueprint" || data.views.some((v) => v.v === view) ? view : "auto";
+        const list = known === "blueprint" ? "plumbing" : known;
         entry = id ? find(data, known, id) || null : null;
         state.variant = entry && (entry.variants || []).some((v) => v.id === variant) ? variant : "";
         state.page = entry ? entry.v + "/" + entry.id : "";
         // A link to another kind of page leaves the list where the player was browsing.
-        if (!entry) state.view = known;
-        else if (!shown && !entry.hidden) state.view = entry.v;
+        if (!entry) state.view = list;
+        else if (!shown && !entry.hidden) state.view = list;
         draw();
         if (entry && matchMedia("(max-width: 1000px)").matches) byId("tabs").scrollIntoView();
     }
@@ -347,6 +495,25 @@ function start() {
         if (!set.delete(value)) set.add(value);
         if (key) keep(key, [...set]);
     }
+
+    const tip = byId("tip");
+    const hideTip = () => { tip.hidden = true; };
+
+    /** How to set a machine of a build, next to it and inside the window. */
+    function showTip(event) {
+        const spot = event.target.closest("[data-tip]");
+        if (!spot) return hideTip();
+        const [title, ...lines] = spot.dataset.tip.split("\n");
+        tip.innerHTML = `<b>${esc(title)}</b>` + lines.map((line) => `<div>${esc(line)}</div>`).join("");
+        tip.hidden = false;
+        const machine = spot.getBoundingClientRect(), own = tip.getBoundingClientRect();
+        const left = Math.min(machine.left, innerWidth - own.width - 8);
+        const top = machine.bottom + own.height + 8 > innerHeight ? machine.top - own.height - 4 : machine.bottom + 4;
+        tip.style.left = `${Math.max(8, left)}px`;
+        tip.style.top = `${Math.max(8, top)}px`;
+    }
+    for (const kind of ["mouseover", "focusin", "click"]) document.addEventListener(kind, showTip);
+    document.addEventListener("scroll", hideTip, true);
 
     document.addEventListener("click", (event) => {
         const hit = event.target.closest("[data-size],[data-fold],[data-tick],[data-pin],[data-close],"
@@ -422,8 +589,8 @@ function start() {
 
     window.addEventListener("hashchange", route);
 
-    fetch("data/index.json", { cache: "no-cache" }).then((reply) => reply.json()).then((index) => {
-        data = index;
+    Promise.all(["index", "plumbing"].map((file) => fetch(`data/${file}.json`, { cache: "no-cache" }).then((reply) => reply.json()))).then(([index, builds]) => {
+        data = { ...index, builds };
         byId("version").textContent = `Starlight game files of ${data.version.date} (${data.version.commit})`;
         route();
     }).catch(() => {
@@ -432,4 +599,4 @@ function start() {
 }
 
 if (typeof document !== "undefined") start();
-else module.exports = { colouredLabel, feedbackContext, find, pageFor, pageOf, renderExtras, renderList, renderPage, sizeIndex };
+else module.exports = { blueprintPlan, colouredLabel, feedbackContext, find, pageFor, pageOf, plumbingPage, renderExtras, renderList, renderPage, sizeIndex };

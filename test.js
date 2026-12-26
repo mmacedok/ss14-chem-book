@@ -10,7 +10,7 @@ const stamp = require("./stamp.js");
 
 const docs = path.join(__dirname, "docs");
 const read = (file) => fs.readFileSync(path.join(docs, file), "utf-8");
-const data = JSON.parse(read("data/index.json"));
+const data = { ...JSON.parse(read("data/index.json")), builds: JSON.parse(read("data/plumbing.json")) };
 
 const state = (over = {}) => ({ view: "auto", page: "", variant: "", aim: 0, ratio: false, search: "", size: 60, box: "", pins: new Set(),
     folded: new Set(), opened: new Set(data.extras.map((s) => s.title)), labels: {}, ticks: new Set(), ...over });
@@ -33,7 +33,7 @@ function check(html, where) {
 }
 
 test("every recipe page renders at every size", () => {
-    for (const entry of data.entries) {
+    for (const entry of data.entries.filter((e) => e.v !== "plumbing")) {
         for (const { id } of entry.variants || [{ id: "" }]) {
             const file = recipe(entry, id);
             assert.strictEqual(file.at.length, data.sizes.length, entry.name);
@@ -107,6 +107,40 @@ test("search finds by name and by effect", () => {
     assert.match(site.renderList(data, state({ search: "bicar" })), /Bicaridine/);
     assert.match(site.renderList(data, state({ search: "burns" })), /Kelotane|Dermaline/);
     assert.match(site.renderList(data, state({ search: "zzzz" })), /Nothing matches/);
+});
+
+test("plumbing says what to build, what reactors ask for and what to bring", () => {
+    const entry = site.find(data, "plumbing", "Bruizine");
+    const html = site.renderPage(data, state(), entry, site.plumbingPage(data, state({ size: 120 }), entry));
+    for (const words of ["3 synthesizers, 1 input, 1 reactor", "Temperature: leave as it is", "54u", "Make it by hand"]) {
+        assert.ok(html.includes(words), words);
+    }
+    const by = site.find(data, "auto", "Bruizine");
+    assert.match(site.renderPage(data, state(), by, recipe(by).pages[0]), /href="#\/plumbing\/Bruizine"/);
+    for (const entry of data.entries.filter((e) => e.v === "plumbing")) {
+        const page = site.plumbingPage(data, state(), entry);
+        check(site.renderPage(data, state(), entry, page), entry.name);
+        if (!data.builds.plans[entry.k]) assert.match(page.blocks[0].note, /no plumbing machine does that/);
+    }
+});
+
+test("every pick of medicines has a build, and its reactors get all they ask for", () => {
+    const { medicines } = data.builds.groups;
+    for (let id = 0; id < 2 ** medicines.length; id++) {
+        const entry = site.find(data, "blueprint", String(id));
+        const page = site.plumbingPage(data, state(), entry);
+        if (id % 37 === 0) check(site.renderPage(data, state(), entry, page), entry.under);
+        const { plan } = site.blueprintPlan(data.builds, String(id));
+        if (!plan) {
+            assert.ok(id === 0 || entry.under.split(", ").length > 10, entry.under);
+            continue;
+        }
+        const given = new Set([...plan.synthesizers, ...plan.byHand, ...plan.reactors.map((r) => r.makes)]);
+        for (const r of plan.reactors) for (const [asked] of r.needs) assert.ok(given.has(asked), `${entry.under}: ${asked}`);
+        const build = page.blocks.find((b) => b.build);
+        assert.strictEqual(build.machines.length, build.at.length, entry.under);
+    }
+    assert.strictEqual(site.find(data, "blueprint", "4096"), undefined);
 });
 
 test("a label keeps its colour within the labeler's limit", () => {

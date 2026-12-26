@@ -19,6 +19,7 @@ from PIL import Image, ImageChops
 
 import book
 import items
+import plumbing
 from chem import RESOURCES, load_containers, load_game_bundle, presses
 from facts import OTHER_SECTION, SECTIONS, Facts
 
@@ -31,6 +32,7 @@ FOUND_SECTION = "Found, not mixed"
 COOKBOOK = "From the Antagonist's Cookbook"
 VIEWS = (("auto", "Dispenser only", "Objects/Specific/Chemistry/beaker.rsi/beaker.png"),
          ("book", "Step by step", "Objects/Misc/books.rsi/book_icon.png"),
+         ("plumbing", "Plumbing", "_Starlight/Structures/Piping/Plumbing/plumbers.rsi/reaction_chamber.png"),
          ("kit", "Mixes", "Objects/Weapons/Grenades/grenade.rsi/icon.png"),
          ("made", "Items", "Objects/Materials/Sheets/other.rsi/plastic.png"),
          ("extras", "Curiosities", "Objects/Power/light_bulb.rsi/normal.png"))
@@ -54,6 +56,9 @@ STYLES = {
     "Dispenser only": ("#fa7500", _JOB + "Chemist.png",
                        ["Objects/Specific/Chemistry/beaker.rsi/beaker.png", _SIGN + "chem.png"]),
     "Step by step": ("#cd7ccd", _JOB + "Scientist.png", ["Objects/Misc/books.rsi/book_icon.png", _SIGN + "rnd.png"]),
+    "Plumbing": ("#5999ff", _JOB + "StationEngineer.png",
+                 ["_Starlight/Structures/Piping/Plumbing/plumbers.rsi/reaction_chamber.png",
+                  "_Starlight/Structures/Piping/Plumbing/plumbers.rsi/synthesizer.png"]),
     "Mixes": ("#b52424", _JOB + "Syndicate.png", ["Objects/Weapons/Grenades/grenade.rsi/icon.png",
                                                   "Objects/Weapons/Grenades/syndgrenade.rsi/icon.png"]),
 }
@@ -68,11 +73,14 @@ _SAME_STYLE = {
                     "Not certain"),
     "Dispenser only": ("Made at the dispenser", "Food from mixing"),
     COOKBOOK: ("Weapons, toys and spawns", "Weapons and sabotage"),
+    "Plumbing": (plumbing.SECTION, plumbing.BLUEPRINTS),
 }
 for _from, _titles in _SAME_STYLE.items():
     STYLES.update(dict.fromkeys(_titles, STYLES[_from]))
 
 credits: dict[str, tuple[str, str]] = {}  # rsi folder: (licence, copyright)
+# From Tiles/attributions.yml: the floor in the plumbing pictures.
+PLATING = ("CC-BY-SA-3.0", "Taken from CEV-Eris commit 8e74e4370f4d5885f15c3f834973b1223ddb8b1b, modified by github user @Flareguy")
 
 
 def number(amount) -> str:
@@ -358,6 +366,18 @@ class Book:
             {"at": [0] * len(SIZES), "yields": [0] * len(SIZES), "ratio": page, "pages": [page]},
             separators=(",", ":")), encoding="utf-8")
 
+    def builds(self) -> dict:
+        """Every plumbing build. The page puts them together in the browser: there are thousands of blueprints."""
+        reactors = [*plumbing.GROUPS["reactors"], *(r for plan in plumbing.PLANS.values() for r in plan["reactors"])]
+        plans = [*plumbing.GROUPS["builds"].values(), *plumbing.PLANS.values()]
+        self.wanted |= {r["makes"] for r in reactors} | {asked for r in reactors for asked, _ in r["needs"]}
+        hand = sorted({r for plan in plans for r in plan["byHand"]})
+        return {"plans": plumbing.PLANS, "groups": plumbing.GROUPS, "shapes": plumbing.SHAPES,
+                "sets": [{"id": plumbing.key_of(made), "name": name} for name, made in plumbing.SETS],
+                "where": {r: plumbing.where(self.solver, r) for r in hand},
+                "effects": plumbing.EFFECTS, "notPossible": plumbing.NOT_POSSIBLE,
+                "holds": {"filter": plumbing.FILTER_HOLDS, "input": plumbing.INPUT_HOLDS, "dispenser": plumbing.DISPENSER_HOLDS}}
+
     # ------------------------------------------------------------ the list
 
     def label(self, view: str, key: str) -> str:
@@ -397,6 +417,12 @@ class Book:
                      "good": f"{fact.good} {fact.bad}".strip(), "od": fact.overdose, "desc": fact.description}
             if fact.doses:
                 made |= {"doses": fact.doses, "lasts": number(fact.lasts)}
+        if view == "plumbing":
+            made["under"] = plumbing.summary(key, self.name)
+            if key not in plumbing.PLANS:
+                made["section"] = plumbing.SECTION
+            for effect in ("good", "od", "doses", "lasts"):  # The recipe's own page says these.
+                made.pop(effect, None)
         if view in ("auto", "book") and (variants := self.variants(key)):
             made["variants"] = variants
         if view == "auto":
@@ -452,11 +478,19 @@ def main() -> None:
     guide, beakers = Book(), Beakers()
 
     listed = [*(("auto", r) for r in guide.automatic), *(("book", r) for r in guide.stepped),
+              *(("plumbing", r) for r in (*guide.automatic, *guide.stepped)),
               *(("kit", name) for name in guide.kits), *(("made", r) for r in items.MADE)]
+    for picture in plumbing.FOLDER.glob("*.png"):
+        shutil.copy(picture, IMG / f"plumbing-{picture.name}")
+    for part in ("_Starlight/Structures/Piping/Plumbing/fluid_ducts.rsi", "_Starlight/Structures/Machines/smart_dispenser.rsi"):
+        credit(TEXTURES / part / "meta.json")
+    credits["Tiles/plating.png"] = PLATING
     entries = []
     for view, key in listed:
         entries.append(guide.entry(view, key, beakers))
-        guide.pages(view, key)
+        if view != "plumbing":
+            guide.pages(view, key)
+    (DATA / "plumbing.json").write_text(json.dumps(guide.builds(), separators=(",", ":")), encoding="utf-8")
 
     # A page may list a chemical that has no tile: it gets a page of its own, and so on down.
     done = {key for view, key in listed if view in ("auto", "book")}
@@ -483,6 +517,7 @@ def main() -> None:
         "containers": containers,
         "views": [{"v": v, "name": name, "img": sprite(TEXTURES / path)} for v, name, path in VIEWS],
         "order": {"auto": list(SECTIONS.values()) + [OTHER_SECTION], "book": [*SECTIONS.values(), OTHER_SECTION, FOUND_SECTION],
+                  "plumbing": [plumbing.BLUEPRINTS, *SECTIONS.values(), OTHER_SECTION, plumbing.SECTION],
                   "kit": [COOKBOOK], "made": list(items.SECTIONS)},
         "styles": styles,
         "reagents": {r: [guide.name(r), readable(guide.colour(r)), beakers(guide.colour(r))]
