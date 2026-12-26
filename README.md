@@ -34,6 +34,8 @@ Some chemicals have more than one recipe: switch between them at the top of the 
 
 ## Look around
 
+<img src="screenshots/plumbing.png" alt="Plumbing for 123 chemicals, blueprints and the Build & Learn sandbox" width="900">
+
 | Step by step | Items |
 |:-:|:-:|
 | <img src="screenshots/steps.png" alt="Haloperidol in three steps"> | <img src="screenshots/item.png" alt="How to make plastic sheets"> |
