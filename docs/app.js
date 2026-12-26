@@ -274,7 +274,7 @@ function buildPage(data, plan, targets, size) {
     }
     const seconds = plan.seconds < 90 ? `${plan.seconds} seconds` : `${Math.round(plan.seconds / 60)} minutes`;
     blocks.push({ sandbox: true }, { list: "How to put it together", items: [
-        "Copy the picture, each piece turned like there. Red sides take in, blue sides give out, and pieces that touch are joined.",
+        "Copy the picture. A white square or an arrow is where two pieces are joined: turn each one so that it joins there. Dark ends join nothing. Red arrows go into a machine and blue ones come out.",
         synthesizers.length && "Pick the chemical in each synthesizer.",
         loop && `Add only ${everything} to the inline filter. It is the only way out: all the rest goes round until a reactor takes it.`,
         `Set ${reactors.length > 1 ? "each reactor" : "the reactor"}: the chemicals, the amounts and the temperature.`,
@@ -330,7 +330,7 @@ function buildCard(data, { build, img, machines, size, at }) {
         + `<div class="build" style="--w:${size[0]};--h:${size[1]}"><img src="${img}" alt="The build, with its machines numbered">`
         + machines.map((machine, i) => `<button style="--x:${at[i][0]};--y:${at[i][1]}" aria-label="${esc(named(machine))}" `
             + `data-tip="${esc([`${i + 1}. ${named(machine)}`, ...machine.tip].join("\n"))}"></button>`).join("") + "</div>"
-        + `<div class="dim">Point at a machine, or tap it, to see how to set it.</div>`
+        + `<div class="dim">White squares and arrows show where pieces are joined. Point at a machine, or tap it, to see how to set it.</div>`
         + `<ol>${machines.map(({ makes, is }) => {
             if (!makes) return `<li>${esc(is)}</li>`;
             const [name, ink, beaker] = data.reagents[makes];

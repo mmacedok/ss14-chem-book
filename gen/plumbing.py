@@ -112,15 +112,16 @@ def page(solver: Solver, plan: dict, targets: list[str], size: int, name) -> dic
     batches, wanted, stays = _batches(plan, targets, size)
     first = len(plan["synthesizers"]) + len(plan["byHand"]) + 1
     asks = [{"number": first + i, "makes": r["makes"], "gives": r["gives"], "batches": batches[r["makes"]],
-             "heat": f"{r['kelvin']:g} K" if r["kelvin"] else "", "asks": r["needs"]} for i, r in enumerate(reactors)]
+             "kelvin": r["kelvin"], "heat": f"{r['kelvin']:g} K" if r["kelvin"] else "", "asks": r["needs"]} for i, r in enumerate(reactors)]
     everything = ", ".join(map(name, targets))
     machines = [
         *({"makes": r, "is": "Synthesizer", "tip": [f"Set it to {name(r)}"]} for r in plan["synthesizers"]),
         *({"makes": r, "is": "Input", "tip": [f"Pour {name(r)} into it"]} for r in plan["byHand"]),
-        *({"makes": r["makes"], "is": "Reactor",
+        *({"makes": r["makes"], "is": "Reactor", "sets": r["asks"], "kelvin": r["kelvin"],
            "tip": [*(f"{name(asked)}: {amount:g}u" for asked, amount in r["asks"]),
                    f"Temperature: {r['heat'] or 'leave as it is'}"]} for r in asks),
-        *([{"makes": targets[0] if len(targets) == 1 else None, "is": "Inline filter", "tip": [f"Add only {everything}"]}] if loop else []),
+        *([{"makes": targets[0] if len(targets) == 1 else None, "is": "Inline filter", "tip": [f"Add only {everything}"],
+            "sets": [(target, None) for target in targets], "kelvin": None}] if loop else []),
         {"makes": None, "is": "Smart dispenser", "tip": [f"Fills with {everything}"]}]
 
     hand = []
@@ -132,7 +133,8 @@ def page(solver: Solver, plan: dict, targets: list[str], size: int, name) -> dic
             words += f" An input holds {INPUT_HOLDS}u, so refill it."
         hand.append((reagent, wanted[reagent], words))
 
-    joining = ["Copy the picture, each piece turned like there. Red sides take in, blue sides give out, and pieces that touch are joined.",
+    joining = ["Copy the picture. A white square or an arrow is where two pieces are joined: turn each "
+               "one so that it joins there. Dark ends join nothing. Red arrows go into a machine and blue ones come out.",
                "Pick the chemical in each synthesizer." if plan["synthesizers"] else "",
                f"Add only {everything} to the inline filter. It is the only way out: all the rest goes round until a reactor takes it."
                if loop else "",
