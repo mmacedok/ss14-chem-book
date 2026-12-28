@@ -10,7 +10,7 @@ const stamp = require("./stamp.js");
 
 const docs = path.join(__dirname, "docs");
 const read = (file) => fs.readFileSync(path.join(docs, file), "utf-8");
-const data = { ...JSON.parse(read("data/index.json")), builds: JSON.parse(read("data/plumbing.json")) };
+const data = { ...JSON.parse(read("data/index.json")), builds: JSON.parse(read("data/plumbing.json")), grinder: JSON.parse(read("data/grinder.json")) };
 
 const state = (over = {}) => ({ view: "auto", page: "", variant: "", aim: 0, ratio: false, search: "", size: 60, box: "", pins: new Set(),
     folded: new Set(), opened: new Set(data.extras.map((s) => s.title)), labels: {}, ticks: new Set(), ...over });
@@ -33,7 +33,7 @@ function check(html, where) {
 }
 
 test("every recipe page renders at every size", () => {
-    for (const entry of data.entries.filter((e) => e.v !== "plumbing")) {
+    for (const entry of data.entries.filter((e) => !["plumbing", "grind"].includes(e.v))) {
         for (const { id } of entry.variants || [{ id: "" }]) {
             const file = recipe(entry, id);
             assert.strictEqual(file.at.length, data.sizes.length, entry.name);
@@ -171,6 +171,31 @@ test("a label keeps its colour within the labeler's limit", () => {
 test("a custom amount rounds down to one that fits", () => {
     assert.strictEqual(data.sizes[site.sizeIndex(data, 63)], 60);
     assert.strictEqual(data.sizes[site.sizeIndex(data, 9999)], 1200);
+});
+
+test("grinder lists grindable and juiceable items cleanly with two-way search", () => {
+    const entries = data.entries.filter((e) => e.v === "grind");
+    assert.ok(entries.length > 200, `expected >200 grinder entries, got ${entries.length}`);
+    for (const entry of entries) {
+        for (const over of [{}, { aim: 120 }, { ratio: true }]) {
+            const st = state({ view: "grind", ...over });
+            check(site.renderPage(data, st, entry, site.grinderPage(data, st, entry)), entry.name);
+        }
+    }
+    const asMap = (list) => Object.fromEntries(list);
+    assert.deepStrictEqual(asMap(data.grinder.SheetPlasteel.g), { Plasma: 10, Iron: 9, Carbon: 1 });
+    assert.deepStrictEqual(asMap(data.grinder.IngotGold.g), { Gold: 10 });
+    assert.deepStrictEqual(asMap(data.grinder.PartRodMetal.g), { Iron: 4.5, Carbon: 0.5 });
+    assert.deepStrictEqual(asMap(data.grinder.SheetGlass.g), { Silicon: 10 });
+    assert.ok(data.grinder.FoodBanana.g.length && data.grinder.FoodBanana.j.length);
+    assert.match(site.renderList(data, state({ search: "plasteel" })), /href="#\/grind\/SheetPlasteel"/);
+    assert.match(site.renderList(data, state({ search: "silicon" })), /href="#\/grind\/SheetGlass"/);
+    for (const id of ["Gold", "Plasma"]) {
+        const entry = site.find(data, "book", id);
+        const html = site.renderPage(data, state(), entry, recipe(entry).pages[0]);
+        assert.match(html, /From the grinder/, id);
+        assert.match(html, /href="#\/grind\//, id);
+    }
 });
 
 test("nothing from the builder's computer is published", () => {

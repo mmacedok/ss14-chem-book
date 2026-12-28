@@ -30,6 +30,7 @@ Some chemicals have more than one recipe: switch between them at the top of the 
 | <img src="docs/img/_starlight-objects-tools-rpld-icon.png" width="24" alt=""> | **Build & Learn** | a plumbing sandbox with the game's machines and rules, and 19 lessons |
 | <img src="docs/img/objects-weapons-grenades-grenade-icon.png" width="24" alt=""> | **Mixes** | 15 medical mixes and grenades |
 | <img src="docs/img/objects-materials-sheets-other-plastic.png" width="24" alt=""> | **Items** | 51 plastic, gold bars, soap, foam, smoke and more |
+| <img src="docs/img/structures-machines-grinder-grinder_beaker_attached.png" width="24" alt=""> | **Grinder** | 275 items you can grind or juice, with two-way search by item or reagent |
 | <img src="docs/img/objects-power-light_bulb-normal.png" width="24" alt=""> | **Curiosities** | the strange things chemistry can do |
 
 ## Look around

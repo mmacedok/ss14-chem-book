@@ -89,6 +89,8 @@ function tile(data, state, e) {
         const made = e.yields[shownIndex(data, state, e.yields)];
         side = made ? made + "u" : "too small";
         small = !made;
+    } else if (e.v === "grind" && e.yield) {
+        side = e.yield;
     }
     const on = state.page === e.v + "/" + e.id ? " on" : "";
     return `<a class="tile${on}${small ? " small" : ""}" style="--c:${e.ink}" href="#/${e.v}/${e.id}" `
@@ -339,6 +341,69 @@ function buildCard(data, { build, img, machines, size, at }) {
         }).join("")}</ol></div>`;
 }
 
+/** What a grindable/juiceable item yields per item (or per 1 in a stack). */
+function grinderPage(data, state, entry) {
+    const item = data.grinder[entry.k];
+    const size = state.aim || state.size;
+    const unit = item.s ? "per 1" : "per item";
+    const modes = [["Grind", item.g], ["Juice", item.j]].filter(([, list]) => list && list.length);
+    const boxes = modes.map(([label, list]) => {
+        const total = list.reduce((sum, [, a]) => sum + a, 0);
+        const before = [];
+        if (!state.ratio) {
+            if (state.aim) {
+                const n = Math.max(1, Math.ceil(size / total - 1e-6));
+                before.push(["dim", `${label} ${n} for at least ${size}u (${units(total * n)} total).`]);
+            } else if (total > size) {
+                before.push(["warn", `Needs a container that holds at least ${Math.ceil(total)}u.`]);
+            } else {
+                const fits = Math.floor(size / total + 1e-6);
+                if (fits > 1) before.push(["dim", `Fits ${fits} in a ${size}u container (${units(total * fits)} total).`]);
+            }
+        }
+        return {
+            h: `${label} (${unit})`,
+            mix: list.map(([r, a]) => [data.reagents[r][1], a]),
+            rows: list.map(([r, a]) => [r, units(a)]),
+            under: [],
+            before,
+        };
+    });
+    const blocks = [{ boxes }];
+    if (item.p) blocks.push({ note: "Base amounts. Grown produce from botany scales with potency.", k: "dim" });
+    const totals = modes.map(([label, list]) => [label, units(list.reduce((sum, [, a]) => sum + a, 0))]);
+    const sub = totals.length === 1 ? `${totals[0][0]} — ${totals[0][1]} each`
+        : totals.map(([label, qty]) => `${label} ${qty}`).join(" · ");
+    return { sub, blocks };
+}
+
+/** Items that can be ground or juiced to obtain a chemical. */
+function fromGrinderCard(data, entry) {
+    if (!data.grinder) return "";
+    const hits = [];
+    for (const e of data.entries) {
+        if (e.v !== "grind") continue;
+        const item = data.grinder[e.k];
+        if (!item) continue;
+        for (const [mode, list] of [["Grind", item.g], ["Juice", item.j]]) {
+            if (!list) continue;
+            const found = list.find(([r]) => r === entry.k);
+            if (!found) continue;
+            const total = list.reduce((sum, [, a]) => sum + a, 0);
+            hits.push({ e, mode, amt: found[1], purity: total ? found[1] / total : 0 });
+        }
+    }
+    if (!hits.length) return "";
+    hits.sort((a, b) => b.purity - a.purity || b.amt - a.amt || a.e.name.localeCompare(b.e.name));
+    const shown = hits.slice(0, 8), rest = hits.length - shown.length;
+    return `<div class="card"><div class="head">From the grinder</div>`
+        + shown.map(({ e, mode, amt }) => `<div class="row" style="--c:${e.ink}"><img src="${e.img}" alt="">`
+            + `<a class="name" href="#/grind/${e.id}">${esc(e.name)}</a>`
+            + `<span class="presses">${mode}</span><span class="qty">${units(amt)}</span></div>`).join("")
+        + (rest ? `<div class="dim">+ ${rest} more — search in Grinder</div>` : "")
+        + `</div>`;
+}
+
 /** From a recipe to its plumbing build and back. */
 function otherWay(data, entry) {
     const other = entry.v === "plumbing" ? pageOf(data, entry.k)
@@ -353,6 +418,8 @@ function renderPage(data, state, entry, page) {
     const label = state.labels[entry.v + ":" + entry.k] || entry.label || "";
     const first = (entry.doses ? doseCard(entry) : entry.good ? note("head", entry.good) : "")
         + (entry.od ? note("warn", `Overdose from ${entry.od}u in the body`) : "");
+    const hideLabel = entry.v === "blueprint" || entry.v === "grind";
+    const fromGrinder = entry.v === "auto" || entry.v === "book" ? fromGrinderCard(data, entry) : "";
     return `<div class="title" style="--c:${entry.ink}"><img src="${entry.img}" alt="">`
         + `<div><h1>${esc(entry.name)}</h1><div class="head">${page.sub}</div></div>`
         + (entry.v === "blueprint" ? "" : `<button data-pin class="${pinned ? "pinned" : ""}" title="${pinned ? "Remove from" : "Keep in"} favourites">`
@@ -361,9 +428,10 @@ function renderPage(data, state, entry, page) {
             `<a href="#/${entry.v}/${entry.id}${v.id && "/" + v.id}" class="${v.id === state.variant ? "on" : ""}">`
             + `${esc(v.name)}</a>`).join("")}</div>` : "")
         + `<div class="blocks">${first}${page.blocks.map((b) => renderBlock(data, state, entry, b)).join("")}`
+        + fromGrinder
         + otherWay(data, entry)
         + (entry.desc ? note("dim", entry.desc) : "") + "</div>"
-        + (entry.v === "blueprint" ? "" : `<div class="labeler" style="--c:${entry.ink}"><span class="head">Label</span>`
+        + (hideLabel ? "" : `<div class="labeler" style="--c:${entry.ink}"><span class="head">Label</span>`
         + `<span class="dim" id="count">${label.length}/${LABEL_LIMIT}</span>`
         + `<button data-reset ${state.labels[entry.v + ":" + entry.k] ? "" : "hidden"}>Reset</button>`
         + `<button data-copy-label>Copy label</button>`
@@ -433,6 +501,7 @@ function start() {
             shown = wanted;
         };
         if (wanted.v === "plumbing" || wanted.v === "blueprint") return show(plumbingPage(data, state, wanted));
+        if (wanted.v === "grind") return show(grinderPage(data, state, wanted));
         const path = `data/pages/${wanted.v}-${wanted.id}${state.variant && "." + state.variant}.json`;
         try {
             if (!files.has(path)) {
@@ -633,8 +702,8 @@ function start() {
 
     window.addEventListener("hashchange", route);
 
-    Promise.all(["index", "plumbing"].map((file) => fetch(`data/${file}.json`, { cache: "no-cache" }).then((reply) => reply.json()))).then(([index, builds]) => {
-        data = { ...index, builds };
+    Promise.all(["index", "plumbing", "grinder"].map((file) => fetch(`data/${file}.json`, { cache: "no-cache" }).then((reply) => reply.json()))).then(([index, builds, grinder]) => {
+        data = { ...index, builds, grinder };
         byId("version").textContent = `Starlight game files of ${data.version.date} (${data.version.commit})`;
         route();
     }).catch(() => {
@@ -643,4 +712,4 @@ function start() {
 }
 
 if (typeof document !== "undefined") start();
-else module.exports = { blueprintPlan, colouredLabel, feedbackContext, find, pageFor, pageOf, plumbingPage, renderLearn, sandboxBuild, sandboxLink, renderExtras, renderList, renderPage, sizeIndex };
+else module.exports = { blueprintPlan, colouredLabel, feedbackContext, find, fromGrinderCard, grinderPage, pageFor, pageOf, plumbingPage, renderLearn, sandboxBuild, sandboxLink, renderExtras, renderList, renderPage, sizeIndex };

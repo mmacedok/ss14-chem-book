@@ -18,6 +18,7 @@ from pathlib import Path
 from PIL import Image, ImageChops
 
 import book
+import grinder
 import items
 import plumbing
 from chem import RESOURCES, load_containers, load_game_bundle, presses
@@ -36,6 +37,7 @@ VIEWS = (("auto", "Dispenser only", "Objects/Specific/Chemistry/beaker.rsi/beake
          ("learn", "Build & Learn", "_Starlight/Objects/Tools/rpld.rsi/icon.png"),
          ("kit", "Mixes", "Objects/Weapons/Grenades/grenade.rsi/icon.png"),
          ("made", "Items", "Objects/Materials/Sheets/other.rsi/plastic.png"),
+         ("grind", "Grinder", "Structures/Machines/grinder.rsi/grinder_beaker_attached.png"),
          ("extras", "Curiosities", "Objects/Power/light_bulb.rsi/normal.png"))
 
 _JOB = "Interface/Misc/job_icons.rsi/"
@@ -62,19 +64,22 @@ STYLES = {
                   "_Starlight/Structures/Piping/Plumbing/plumbers.rsi/synthesizer.png"]),
     "Mixes": ("#b52424", _JOB + "Syndicate.png", ["Objects/Weapons/Grenades/grenade.rsi/icon.png",
                                                   "Objects/Weapons/Grenades/syndgrenade.rsi/icon.png"]),
+    "Grinder": ("#3fb9a0", _JOB + "Chemist.png", ["Structures/Machines/grinder.rsi/grinder_beaker_attached.png",
+                                                  _SIGN + "chem.png"]),
 }
 _SAME_STYLE = {
     "Step by step": (FOUND_SECTION, "Materials", "Items", "Needs fuel, uranium or plasma", "Materials, soap and contraband",
-                     "Machines and production", "Artifacts", "Slime extracts"),
+                     "Machines and production", "Artifacts", "Slime extracts", "Tools and items"),
     SECTIONS["Toxins"]: ("Blasts, smoke and gas", "Heat and gas", "Spill effects"),
-    SECTIONS["Botanical"]: ("Food", "Plants", "Floors, breathing and plants"),
+    SECTIONS["Botanical"]: ("Food", "Plants", "Floors, breathing and plants", "Plants and produce", "Food and meat"),
     SECTIONS["Medicine"]: ("Soap", "Medical and surgery", "Transformations and revival", "Plain healing and damage"),
     SECTIONS["Narcotics"]: ("Speed, sleep and combat", "Dwarf drinks", "Jokes, voices and hallucinations"),
     OTHER_SECTION: ("Toys and swords", "Cooking", "Gimmicks", "Fire, machines and creatures", "Species quirks",
-                    "Not certain"),
+                    "Not certain", "Plushies and toys", "Creatures"),
     "Dispenser only": ("Made at the dispenser", "Food from mixing"),
     COOKBOOK: ("Weapons, toys and spawns", "Weapons and sabotage"),
-    "Plumbing": (plumbing.SECTION, plumbing.BLUEPRINTS),
+    "Plumbing": (plumbing.SECTION, plumbing.BLUEPRINTS, "Power cells"),
+    "Grinder": ("Materials and ores",),
 }
 for _from, _titles in _SAME_STYLE.items():
     STYLES.update(dict.fromkeys(_titles, STYLES[_from]))
@@ -107,13 +112,26 @@ def credit(path: Path) -> None:
         found.get("license", "see the game's repository"), found.get("copyright", ""))
 
 
-def sprite(path: Path) -> str:
+def sprite(path: Path, tint: tuple[int, int, int] | list[int] | None = None) -> str:
     """Copies the first frame of a game sprite, cut to what is drawn. Returns its address on the site."""
     credit(path)
-    name = path.relative_to(TEXTURES).as_posix().replace(".rsi/", "-").replace("/", "-").lower()
-    image = Image.open(path).convert("RGBA").crop((0, 0, 32, 32))
-    image.crop(image.getbbox()).save(IMG / name)
-    return "img/" + name
+    meta = path.parent / "meta.json"
+    info = json.loads(meta.read_text(encoding="utf-8-sig")) if meta.exists() else {}
+    size = info.get("size") or {}
+    fw, fh = int(size.get("x", 32)), int(size.get("y", 32))
+    rel = path.relative_to(TEXTURES).as_posix().replace(".rsi/", "-").replace("/", "-").lower()
+    if tint:
+        stem, suffix = rel.rsplit(".", 1)
+        rel = f"{stem}-{tint[0]:02x}{tint[1]:02x}{tint[2]:02x}.{suffix}"
+    image = Image.open(path).convert("RGBA")
+    image = image.crop((0, 0, min(fw, image.width), min(fh, image.height)))
+    if tint:
+        tinted = ImageChops.multiply(image, Image.new("RGBA", image.size, (*tint, 255)))
+        tinted.putalpha(image.getchannel("A"))
+        image = tinted
+    box = image.getbbox()
+    (image.crop(box) if box else image).save(IMG / rel)
+    return "img/" + rel
 
 
 class Beakers:
@@ -508,6 +526,59 @@ def main() -> None:
                        | {"section": FOUND_SECTION, "under": guide.source(reagent)})
         guide.found(reagent)
 
+    # Add grinder items after hidden/found recipe pages so grinder-only reagents
+    # enter index["reagents"] without pulling food/drink reactions into Step by step.
+    grind_items = grinder.load_grinder(RESOURCES, guide.solver)
+    grinder_data: dict[str, dict] = {}
+    for item in grind_items:
+        grind_list, juice_list = item["grind"], item["juice"]
+        for r, _ in (*grind_list, *juice_list):
+            guide.wanted.add(r)
+        top = (grind_list or juice_list)[0][0]
+        colour = guide.colour(top)
+        parts_under = []
+        yield_parts = []
+        mode_words = []
+        if grind_list:
+            parts_under.append("Grind: " + ", ".join(guide.name(r) for r, _ in grind_list))
+            yield_parts.append(f"{number(sum(q for _, q in grind_list))}u")
+            mode_words.append("grind")
+        if juice_list:
+            parts_under.append("Juice: " + ", ".join(guide.name(r) for r, _ in juice_list))
+            yield_parts.append(f"{number(sum(q for _, q in juice_list))}u")
+            mode_words.append("juice")
+        all_reagents = [r for r, _ in (*grind_list, *juice_list)]
+        about = [", ".join(dict.fromkeys(guide.name(r) for r in all_reagents)),
+                 " ".join(dict.fromkeys(all_reagents)),
+                 " ".join(mode_words),
+                 item["section"]]
+        entry = {
+            "v": "grind",
+            "k": item["id"],
+            "id": slug(item["id"]),
+            "name": item["name"],
+            "section": item["section"],
+            "under": " · ".join(parts_under),
+            "about": about,
+            "img": sprite(Path(item["sprite"]), item["tint"]),
+            "ink": readable(colour),
+            "yield": " / ".join(yield_parts),
+        }
+        if item["desc"]:
+            entry["desc"] = item["desc"]
+        entries.append(entry)
+        data_row: dict = {}
+        if grind_list:
+            data_row["g"] = grind_list
+        if juice_list:
+            data_row["j"] = juice_list
+        if item["stack"]:
+            data_row["s"] = True
+        if item["produce"]:
+            data_row["p"] = True
+        grinder_data[item["id"]] = data_row
+    (DATA / "grinder.json").write_text(json.dumps(grinder_data, separators=(",", ":")), encoding="utf-8")
+
     containers = [{"name": c["name"], "size": c["size"], "img": sprite(c["sprite"])} for c in load_containers()]
     styles = {title: {"colour": colour, "badge": sprite(TEXTURES / badge),
                       "decor": [sprite(TEXTURES / d) for d in decor]}
@@ -519,7 +590,7 @@ def main() -> None:
         "views": [{"v": v, "name": name, "img": sprite(TEXTURES / path)} for v, name, path in VIEWS],
         "order": {"auto": list(SECTIONS.values()) + [OTHER_SECTION], "book": [*SECTIONS.values(), OTHER_SECTION, FOUND_SECTION],
                   "plumbing": [plumbing.BLUEPRINTS, *SECTIONS.values(), OTHER_SECTION, plumbing.SECTION],
-                  "kit": [COOKBOOK], "made": list(items.SECTIONS)},
+                  "kit": [COOKBOOK], "made": list(items.SECTIONS), "grind": grinder.SECTIONS},
         "styles": styles,
         "reagents": {r: [guide.name(r), readable(guide.colour(r)), beakers(guide.colour(r))]
                      for r in sorted(guide.wanted)},
