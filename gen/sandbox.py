@@ -11,7 +11,8 @@ OUT = Path(__file__).resolve().parent.parent / "docs/build"
 
 def main() -> None:
     project = next(p / "SS14-Plumbing" for p in OUT.parents if (p / "SS14-Plumbing").is_dir())
-    subprocess.run([shutil.which("npm"), "run", "build"], cwd=project, check=True)
+    npm = shutil.which("npm.cmd") or shutil.which("npm")
+    subprocess.run([npm, "run", "build"], cwd=project, check=True)
     shutil.rmtree(OUT, ignore_errors=True)
     shutil.copytree(project / "dist", OUT)
 

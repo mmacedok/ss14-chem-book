@@ -3,6 +3,7 @@
 const LABEL_LIMIT = 50; // The hand labeler refuses a longer paste.
 
 const INBOX = "https://cheat-chem-feedback.pages.dev/messages";
+const BUILDS = "https://cheat-chem-feedback.pages.dev/builds";
 const NOT_POSSIBLE = "Not possible with plumbing"; // The section of what no plumbing machine can make.
 const AIMS = [30, 60, 120, 240]; // The amounts chemists usually make.
 
@@ -127,9 +128,11 @@ const renderLearn = (data) => `<div class="learn"><div class="card hero"><img sr
     + `<p>Build plumbing right here, with the game's own machines and rules, and watch every chemical flow. `
     + `It works on a phone too, and nothing you do can blow up the station.</p>`
     + `<div class="choices"><a class="main" href="build/#l=${data.lessons[0].id}">Start with the first lesson</a>`
+    + `<a href="build/#community">Community builds</a>`
     + `<a href="build/">Open the sandbox</a></div></div></div>`
     + `<div class="tiles">${data.lessons.map(({ id, title, brief }, i) => `<a class="tile lesson" style="--c:#5999ff" href="build/#l=${id}">`
         + `<span class="icon">${i + 1}</span><span class="words"><b>${esc(title)}</b><small>${esc(brief)}</small></span></a>`).join("")}</div>`
+    + `<div id="community-builds"></div>`
     + `<p class="dim">The medicine lessons use builds and recipes by Waiter, from "Big Fred's complete guide to plumbing". `
     + `<a href="build/credits.html">Everyone who made this possible</a></p></div>`;
 
@@ -460,10 +463,52 @@ function start() {
     };
     const files = new Map();
     let data, entry = null, shown = null, asked = 0, toasting;
+    let communityBuilds = null, communityLoading = false;
+
+    function renderCommunityBuilds(box) {
+        if (!box || communityBuilds === null) return;
+        const head = `<div class="community-head"><h2>Community builds</h2>`
+            + `<a href="build/#community">Browse &amp; publish in the sandbox</a></div>`;
+        if (!communityBuilds.length) {
+            box.innerHTML = head + `<p class="dim">No community builds yet — build one in the sandbox and hit Publish!</p>`;
+            return;
+        }
+        const cards = communityBuilds.slice(0, 12).map((b) => {
+            const sum = b.summary || {};
+            const makes = (sum.makes || []).map((id) => (data.reagents[id] ? data.reagents[id][0] : id));
+            const top = (sum.makes || [])[0];
+            const ink = top && data.reagents[top] ? data.reagents[top][1] : "#5999ff";
+            const rpld = sum.rplds === 1 ? "RPLD" : "RPLDs";
+            const sub = [`by ${b.author || "Anonymous"}`, makes.join(", "), `${sum.width || 0}×${sum.height || 0}`]
+                .filter(Boolean).join(" · ");
+            return `<a class="tile" style="--c:${ink}" href="build/#s=${esc(b.id)}">`
+                + `<span class="icon"><img src="img/_starlight-objects-tools-rpld-icon.png" alt=""></span>`
+                + `<span class="words"><b>${esc(b.title)}</b><small>${esc(sub)}</small></span>`
+                + `<span class="side">${esc(sum.charges || 0)} ch<br><small class="dim">${esc(sum.rplds || 0)} ${rpld}</small></span></a>`;
+        }).join("");
+        box.innerHTML = head + `<div class="tiles">${cards}</div>`;
+    }
+
+    function loadCommunityBuilds() {
+        const box = byId("community-builds");
+        if (!box) return;
+        if (communityBuilds !== null) return renderCommunityBuilds(box);
+        if (communityLoading) return;
+        communityLoading = true;
+        fetch(BUILDS, { cache: "no-store" })
+            .then((reply) => (reply.ok ? reply.json() : Promise.reject(reply.status)))
+            .then((rows) => {
+                communityBuilds = Array.isArray(rows) ? rows : [];
+                renderCommunityBuilds(byId("community-builds"));
+            })
+            .catch(() => { /* Quietly hide when offline. */ })
+            .finally(() => { communityLoading = false; });
+    }
 
     function drawList() {
         byId("list").innerHTML = state.view === "extras" ? renderExtras(data, state)
             : state.view === "learn" && !state.search.trim() ? renderLearn(data) : renderList(data, state);
+        if (state.view === "learn" && !state.search.trim()) loadCommunityBuilds();
     }
 
     function drawChrome() {

@@ -1,11 +1,12 @@
 "use strict";
 
 const INBOX = "https://cheat-chem-feedback.pages.dev/messages";
+const BUILDS = "https://cheat-chem-feedback.pages.dev/builds";
 const byId = (id) => document.getElementById(id);
 let key = localStorage.getItem("chembook.key") || "";
 
-async function ask(method, body) {
-    const reply = await fetch(INBOX, { method, body: body && JSON.stringify(body),
+async function ask(url, method, body) {
+    const reply = await fetch(url, { method, body: body && JSON.stringify(body),
         headers: { Authorization: `Bearer ${key}`, ...(body && { "Content-Type": "application/json" }) } });
     if (!reply.ok) throw new Error(reply.status === 401 ? "That key does not open the inbox." : "It did not work. Try again.");
     return reply.json();
@@ -45,10 +46,50 @@ function card(message) {
             self.textContent = "Delete for good?";
             return;
         }
-        await ask("DELETE", { id: message.id });
+        await ask(INBOX, "DELETE", { id: message.id });
         await show();
     }), button(message.done ? "Not done" : "Done", async () => {
-        await ask("PATCH", { id: message.id, done: !message.done });
+        await ask(INBOX, "PATCH", { id: message.id, done: !message.done });
+        await show();
+    }));
+    made.append(choices);
+    return made;
+}
+
+function buildCard(build) {
+    const made = document.createElement("article");
+    made.className = "card message";
+    const sum = build.summary || {};
+    const title = document.createElement("div");
+    title.className = "head";
+    title.textContent = `${build.title} — by ${build.author || "Anonymous"}`;
+    const meta = document.createElement("div");
+    meta.className = "dim";
+    const makes = (sum.makes || []).join(", ");
+    meta.textContent = [
+        new Date(build.at).toLocaleString(),
+        `${sum.charges || 0} charges (${sum.rplds || 0} RPLD${sum.rplds === 1 ? "" : "s"})`,
+        `${sum.width || 0}x${sum.height || 0}`,
+        makes && `Makes: ${makes}`,
+    ].filter(Boolean).join(" · ");
+    made.append(title, meta);
+    if (build.note) {
+        const note = document.createElement("div");
+        note.className = "words";
+        note.textContent = build.note;
+        made.append(note);
+    }
+    const choices = document.createElement("div");
+    choices.className = "choices";
+    const open = document.createElement("a");
+    open.href = `build/#s=${encodeURIComponent(build.id)}`;
+    open.textContent = "Open in sandbox";
+    choices.append(open, button("Delete", async (self) => {
+        if (self.textContent === "Delete") {
+            self.textContent = "Delete for good?";
+            return;
+        }
+        await ask(BUILDS, "DELETE", { id: build.id });
         await show();
     }));
     made.append(choices);
@@ -58,20 +99,26 @@ function card(message) {
 async function show() {
     byId("login").hidden = !!key;
     byId("logout").hidden = !key;
+    byId("builds-heading").hidden = !key;
     byId("messages").replaceChildren();
+    byId("builds").replaceChildren();
     byId("status").textContent = key ? "Loading..." : "";
+    byId("builds-status").textContent = "";
     if (!key) return;
     try {
-        const messages = await ask("GET");
+        const [messages, builds] = await Promise.all([ask(INBOX, "GET"), ask(BUILDS, "GET")]);
         localStorage.setItem("chembook.key", key);
         const open = messages.filter((m) => !m.done).length;
         byId("status").textContent = messages.length ? `${open} to read, ${messages.length - open} done` : "Nothing yet.";
         byId("messages").replaceChildren(...messages.map(card));
+        byId("builds-status").textContent = builds.length ? `${builds.length} published build${builds.length === 1 ? "" : "s"}` : "No published builds yet.";
+        byId("builds").replaceChildren(...builds.map(buildCard));
     } catch (problem) {
         if (problem.message.startsWith("That key")) {
             forget();
             byId("login").hidden = false;
             byId("logout").hidden = true;
+            byId("builds-heading").hidden = true;
         }
         byId("status").textContent = problem.message;
     }

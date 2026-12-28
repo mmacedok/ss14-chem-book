@@ -128,6 +128,9 @@ main { display: flex; gap: 12px; align-items: flex-start; }
 .hero a:not(.main) { background: var(--line); color: var(--text); }
 .hero a:hover { filter: brightness(1.15); }
 .learn .tiles { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+.community-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px; margin: 16px 0 8px; }
+.community-head h2 { margin: 0; font: 20px Boxfont, sans-serif; color: var(--gold); }
+#community-builds .side { text-align: right; line-height: 1.15; }
 .lesson .icon { font: 24px Boxfont, sans-serif; color: var(--c); }
 .lesson .words { padding: 8px 0; }
 .lesson small { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }

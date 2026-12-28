@@ -4,3 +4,16 @@ CREATE TABLE IF NOT EXISTS messages (
 -- Who sent something lately, as a keyed hash that is dropped after an hour: only to stop floods.
 CREATE TABLE IF NOT EXISTS senders (who TEXT NOT NULL, at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS senders_at ON senders (at);
+
+CREATE TABLE IF NOT EXISTS builds (
+    id TEXT PRIMARY KEY,
+    at INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    author TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    parent_id TEXT,
+    parent_title TEXT,
+    encoded TEXT NOT NULL,
+    summary TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS builds_at ON builds (at DESC);
