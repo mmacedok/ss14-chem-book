@@ -195,6 +195,7 @@ dialog h2 { margin: 0 0 8px; font: 22px Boxfont, sans-serif; color: var(--gold);
 
 .gas-swatch { width: 32px; height: 32px; border-radius: 8px; border: 2px solid #ffffff30; display: grid;
     place-items: center; font: bold 11px "Noto Game", sans-serif; color: #111; text-shadow: 0 0 3px #fff8; }
+.gas-swatch.dark { color: #fff; text-shadow: none; }
 .gas-swatch.big { width: 64px; height: 64px; font-size: 18px; border-radius: 12px; }
 .atmos-tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .atmos-tag { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px;

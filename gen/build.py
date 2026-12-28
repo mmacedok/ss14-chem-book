@@ -586,11 +586,12 @@ def main() -> None:
     atmos["icons"] = {
         "rpd": sprite(TEXTURES / "_Starlight/Objects/Tools/rpd.rsi/icon.png"),
         "freezer": sprite(TEXTURES / "Structures/Piping/Atmospherics/thermomachine.rsi/freezerOn.png"),
-        "fire": sprite(TEXTURES / "Effects/fire.rsi/1.png"),
+        "fire": sprite(TEXTURES / "Interface/Alerts/Fire/fire.png"),
         "airalarm": next((r["img"] for r in atmos["rpd"] if r["id"] == "AirAlarm"), ""),
         "filter": next((r["img"] for r in atmos["rpd"] if r["id"] == "FilterGas"), ""),
         "mixer": next((r["img"] for r in atmos["rpd"] if r["id"] == "MixerGasMolar"), ""),
-        "pipe": next((r["img"] for r in atmos["rpd"] if r["id"] == "PipeStraight"), ""),
+        "canister": sprite(TEXTURES / "Structures/Storage/canister.rsi/blue.png"),
+        "metalHydrogen": sprite(TEXTURES / "Objects/Materials/ingots.rsi/hydrogen.png"),
     }
     for gas in atmos["gases"]:
         reagent_id = gas.get("reagent")

@@ -240,6 +240,89 @@ test("atmos data and every Atmos tab/page render cleanly with cross-links", () =
     }
 });
 
+test("the Atmos search looks through gases, reactions and RPD pieces from any tab", () => {
+    for (const atmosView of ["learn", "gases", "reactions", "rpd", "calc"]) {
+        const found = (search) => site.renderAtmosList(data, state({ dept: "atmos", atmosView, search }));
+        assert.match(found("tritium"), /#\/atmos\/gas\/Tritium"[^]*#\/atmos\/reaction\//, atmosView);
+        assert.match(found("scrubber"), /#\/atmos\/rpd\//, atmosView);
+        assert.match(found("manifold"), /#\/atmos\/rpd\/PipeManifold"/, atmosView);
+        assert.match(found("zzzz"), /Nothing matches/, atmosView);
+    }
+});
+
+test("a link to an Atmos page opens the tab it belongs to", () => {
+    for (const [kind, tab] of Object.entries(site.ATMOS_TAB_OF)) {
+        assert.ok(site.ATMOS_TABS.some(([id]) => id === tab), tab);
+        const html = site.renderAtmosList(data, state({ dept: "atmos", atmosView: tab }));
+        assert.ok(html.includes(`href="#/atmos/${kind}/`), kind);
+    }
+});
+
+test("Atmos groups fold, and a search opens them all", () => {
+    const { role } = data.atmos.gases[0];
+    const folded = new Set([role]);
+    const link = `href="#/atmos/gas/${data.atmos.gases[0].id}"`;
+    assert.ok(!site.renderAtmosList(data, state({ dept: "atmos", atmosView: "gases", folded })).includes(link));
+    assert.ok(site.renderAtmosList(data, state({ dept: "atmos", atmosView: "gases", folded, search: data.atmos.gases[0].name })).includes(link));
+});
+
+test("Atmos reactions show names and what has to be there", () => {
+    const list = site.renderAtmosList(data, state({ dept: "atmos", atmosView: "reactions" })).replace(/<[^>]*>/g, " ");
+    assert.doesNotMatch(list, /CarbonDioxide|WaterVapor|NitrousOxide|HyperNoblium/);
+    const page = (id) => site.renderAtmosPage(data, "reaction", site.findAtmos(data, "reaction", id));
+    assert.match(page("FrezonProduction"), /isn't used up[^]*#\/atmos\/gas\/Nitrogen/);
+    assert.match(site.renderAtmosPage(data, "gas", site.findAtmos(data, "gas", "Nitrogen")), /Used in[^]*#\/atmos\/reaction\/FrezonProduction/);
+});
+
+test("the Atmos book says what the game does", () => {
+    const reaction = (id) => site.findAtmos(data, "reaction", id);
+    for (const [id, energy] of [["HealiumProduction", "exothermic"], ["NitriumProduction", "endothermic"], ["ZaukerProduction", "endothermic"]]) {
+        assert.strictEqual(reaction(id).energy, energy, id);
+    }
+    assert.doesNotMatch(JSON.stringify(data.atmos), /95\s*\/\s*5/);
+    const { canisterMoles, canisterVolume, condenserVolume } = data.atmos.constants;
+    assert.deepStrictEqual([Math.round(canisterMoles), canisterVolume, condenserVolume], [2769, 1500, 480]);
+    assert.match(site.renderAtmosPage(data, "gas", site.findAtmos(data, "gas", "Frezon")), /about 592u/);
+});
+
+test("the Atmos calculators follow the game", () => {
+    const answers = (over) => {
+        const out = site.atmosAnswers(data, { ...site.CALC_START, ...over });
+        return Object.fromEntries(Object.entries(out).map(([id, lines]) => [id, lines.join(" ")]));
+    };
+    assert.match(answers({ pvSolve: "N" }).pv, /103\.9\d mol/);
+    assert.match(answers({ pvSolve: "P" }).pv, /101\.3\d kPa/);
+    assert.match(answers({ pvSolve: "V" }).pv, /1\.00 tiles/);
+    assert.match(answers({ pvSolve: "T" }).pv, /293\.1\d K/);
+    // Gas A twice as hot: it needs 2 parts of pressure for each part of B.
+    assert.match(answers({ mixPct: 50, mixTa: 600, mixTb: 300 }).mix, /Volumetric Mixer:<\/b> set 66\.7% and 33\.3%[^]*33\.3% of gas A/);
+    assert.match(answers({ mixPct: 21 }).mix, /Volumetric Mixer:<\/b> set 21\.0% and 79\.0%/);
+    assert.match(answers({}).cond, /591\.8u<\/b> \(1\.00 canisters\)/);
+    for (const odd of [{ pvV: 0 }, { pvT: 0, mixTa: 0, mixTb: 0 }, { mixPct: 0 }, { mixPct: 100 }]) {
+        for (const pvSolve of ["P", "V", "T", "N"]) check(Object.values(answers({ ...odd, pvSolve })).join(""), JSON.stringify(odd));
+    }
+});
+
+test("feedback from the Atmos pages says which page", () => {
+    const at = (over) => site.feedbackContext(data, state({ dept: "atmos", atmosView: "calc", ...over }));
+    assert.match(at({}), /^Atmos: Calc/);
+    assert.match(at({ atmosItem: site.findAtmos(data, "gas", "Frezon") }), /^Atmos: Frezon/);
+});
+
+test("the builds API turns away summaries that aren't what the sandboxes send", async () => {
+    const { validSummary } = await import("./feedback/functions/builds.js");
+    const shared = { maxCharges: 30, width: 5, height: 4, pieces: 9, parts: [["Gas Pipe", 8, 1]], makes: ["Tritium"], verified: true };
+    const atmos = { ...shared, charges: 9, rpds: 1, devices: 1, pipes: 8, inputs: ["Plasma"] };
+    const plumbing = { ...shared, charges: 9, rplds: 1, machines: 1, ducts: 8, inputs: [["Water", 50]], synths: [] };
+    for (const [kind, good] of Object.entries({ atmos, plumbing })) {
+        assert.ok(validSummary(kind, good), kind);
+        for (const bad of [{ parts: [null] }, { parts: [["Pipe", "8", 1]] }, { parts: [[{}, 1, 1]] }, { parts: [["x".repeat(81), 1, 1]] },
+            { makes: "Tritium" }, { makes: [{}] }, { inputs: [null] }]) {
+            assert.strictEqual(validSummary(kind, { ...good, ...bad }), null, `${kind} ${JSON.stringify(bad).slice(0, 60)}`);
+        }
+    }
+});
+
 test("nothing from the builder's computer is published", () => {
     for (const file of fs.readdirSync(docs, { recursive: true })) {
         if (/\.(json|js|html|css)$/.test(file)) assert.doesNotMatch(read(file), /[A-Z]:\\\\?(SS14|Users|AI )/, file);

@@ -44,7 +44,15 @@ const isShortStr = (v, max = 80) => typeof v === "string" && v.trim().length > 0
 const isStrArray = (v, maxItems = 64, maxLen = 80) =>
     Array.isArray(v) && v.length <= maxItems && v.every((x) => typeof x === "string" && x.length <= maxLen);
 
-function validSummary(kind, s) {
+/** Rows of [name, count, cost], as the sandboxes list the pieces of a build. */
+const isParts = (v) => Array.isArray(v) && v.length <= 100 && v.every((row) => Array.isArray(row) && row.length === 3
+    && isShortStr(row[0]) && isNonNegInt(row[1]) && isNonNegInt(row[2]));
+
+/** Rows of [reagent, units]. */
+const isAmounts = (v) => Array.isArray(v) && v.length <= 100 && v.every((row) => Array.isArray(row) && row.length === 2
+    && isShortStr(row[0]) && Number.isFinite(row[1]) && row[1] >= 0);
+
+export function validSummary(kind, s) {
     if (!s || typeof s !== "object" || Array.isArray(s)) return null;
     let clean;
     if (kind === "plumbing") {
@@ -52,9 +60,7 @@ function validSummary(kind, s) {
         if (!isPosInt(s.width) || !isPosInt(s.height) || !isPosInt(s.pieces)) return null;
         if (!isNonNegInt(s.machines) || !isNonNegInt(s.ducts)) return null;
         if (typeof s.verified !== "boolean") return null;
-        if (!Array.isArray(s.parts) || !Array.isArray(s.makes) || !Array.isArray(s.inputs) || !Array.isArray(s.synths)) {
-            return null;
-        }
+        if (!isParts(s.parts) || !isStrArray(s.makes) || !isAmounts(s.inputs) || !isStrArray(s.synths)) return null;
         clean = {
             charges: s.charges,
             rplds: s.rplds,
@@ -75,7 +81,7 @@ function validSummary(kind, s) {
         if (!isPosInt(s.width) || !isPosInt(s.height) || !isPosInt(s.pieces)) return null;
         if (!isNonNegInt(s.devices) || !isNonNegInt(s.pipes)) return null;
         if (typeof s.verified !== "boolean") return null;
-        if (!Array.isArray(s.parts) || !isStrArray(s.makes) || !isStrArray(s.inputs)) return null;
+        if (!isParts(s.parts) || !isStrArray(s.makes) || !isStrArray(s.inputs)) return null;
         if (s.peakTempK !== undefined && s.peakTempK !== null && !Number.isFinite(s.peakTempK)) return null;
         if (s.peakKpa !== undefined && s.peakKpa !== null && !Number.isFinite(s.peakKpa)) return null;
         clean = {

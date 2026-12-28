@@ -84,7 +84,7 @@ function buildCard(build) {
         ].filter(Boolean).join(" · ");
     } else {
         const count = kind === "atmos" ? (sum.rpds || 0) : (sum.rplds || 0);
-        const makes = (sum.makes || []).join(", ");
+        const makes = Array.isArray(sum.makes) ? sum.makes.join(", ") : "";
         meta.textContent = [
             new Date(build.at).toLocaleString(),
             `${sum.charges || 0} charges (${count} ${km.tool}${count === 1 ? "" : "s"})`,
