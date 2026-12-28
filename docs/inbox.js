@@ -2,6 +2,11 @@
 
 const INBOX = "https://cheat-chem-feedback.pages.dev/messages";
 const BUILDS = "https://cheat-chem-feedback.pages.dev/builds";
+const KIND_META = {
+    plumbing: { label: "Plumbing", dir: "build", tool: "RPLD" },
+    atmos: { label: "Atmos", dir: "atmos", tool: "RPD" },
+    botany: { label: "Botany", dir: "botany", tool: "Trays" },
+};
 const byId = (id) => document.getElementById(id);
 let key = localStorage.getItem("chembook.key") || "";
 
@@ -59,19 +64,34 @@ function card(message) {
 function buildCard(build) {
     const made = document.createElement("article");
     made.className = "card message";
+    const kind = build.kind || "plumbing";
+    const km = KIND_META[kind] || KIND_META.plumbing;
     const sum = build.summary || {};
     const title = document.createElement("div");
     title.className = "head";
-    title.textContent = `${build.title} — by ${build.author || "Anonymous"}`;
+    const badge = document.createElement("span");
+    badge.className = `dept-badge ${kind}`;
+    badge.textContent = km.label;
+    title.append(badge, document.createTextNode(` ${build.title} — by ${build.author || "Anonymous"}`));
     const meta = document.createElement("div");
     meta.className = "dim";
-    const makes = (sum.makes || []).join(", ");
-    meta.textContent = [
-        new Date(build.at).toLocaleString(),
-        `${sum.charges || 0} charges (${sum.rplds || 0} RPLD${sum.rplds === 1 ? "" : "s"})`,
-        `${sum.width || 0}x${sum.height || 0}`,
-        makes && `Makes: ${makes}`,
-    ].filter(Boolean).join(" · ");
+    if (kind === "botany") {
+        meta.textContent = [
+            new Date(build.at).toLocaleString(),
+            sum.speciesName && `Species: ${sum.speciesName}`,
+            sum.potency != null && `Potency ${sum.potency}`,
+            sum.yield != null && `Yield ${sum.yield}`,
+        ].filter(Boolean).join(" · ");
+    } else {
+        const count = kind === "atmos" ? (sum.rpds || 0) : (sum.rplds || 0);
+        const makes = (sum.makes || []).join(", ");
+        meta.textContent = [
+            new Date(build.at).toLocaleString(),
+            `${sum.charges || 0} charges (${count} ${km.tool}${count === 1 ? "" : "s"})`,
+            `${sum.width || 0}x${sum.height || 0}`,
+            makes && `Makes: ${makes}`,
+        ].filter(Boolean).join(" · ");
+    }
     made.append(title, meta);
     if (build.note) {
         const note = document.createElement("div");
@@ -82,8 +102,8 @@ function buildCard(build) {
     const choices = document.createElement("div");
     choices.className = "choices";
     const open = document.createElement("a");
-    open.href = `build/#s=${encodeURIComponent(build.id)}`;
-    open.textContent = "Open in sandbox";
+    open.href = `${km.dir}/#s=${encodeURIComponent(build.id)}`;
+    open.textContent = `Open in ${km.label} sandbox`;
     choices.append(open, button("Delete", async (self) => {
         if (self.textContent === "Delete") {
             self.textContent = "Delete for good?";
@@ -106,7 +126,7 @@ async function show() {
     byId("builds-status").textContent = "";
     if (!key) return;
     try {
-        const [messages, builds] = await Promise.all([ask(INBOX, "GET"), ask(BUILDS, "GET")]);
+        const [messages, builds] = await Promise.all([ask(INBOX, "GET"), ask(`${BUILDS}?kind=all`, "GET")]);
         localStorage.setItem("chembook.key", key);
         const open = messages.filter((m) => !m.done).length;
         byId("status").textContent = messages.length ? `${open} to read, ${messages.length - open} done` : "Nothing yet.";

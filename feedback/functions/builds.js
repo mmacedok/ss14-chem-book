@@ -1,9 +1,10 @@
-// Anyone can list (GET) or publish (POST) plumbing builds. Deleting (DELETE) needs the owner's key.
+// Anyone can list (GET) or publish (POST) community builds (plumbing, atmos, botany). Deleting (DELETE) needs the owner's key.
 const HOUR = 3600 * 1000;
 const PER_SENDER = 10; // Builds an hour.
 const PER_HOUR = 200; // From everyone together.
 const ORIGINS = ["https://mmacedok.github.io", "http://localhost:8000", "http://localhost:5173"];
 const ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
+const KINDS = new Set(["plumbing", "atmos", "botany"]);
 
 const headersFor = (request) => {
     const origin = request.headers.get("Origin");
@@ -38,31 +39,83 @@ function makeId(len = 8) {
 
 const isPosInt = (v) => Number.isInteger(v) && v > 0;
 const isNonNegInt = (v) => Number.isInteger(v) && v >= 0;
+const isIntIn = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;
+const isShortStr = (v, max = 80) => typeof v === "string" && v.trim().length > 0 && v.length <= max;
+const isStrArray = (v, maxItems = 64, maxLen = 80) =>
+    Array.isArray(v) && v.length <= maxItems && v.every((x) => typeof x === "string" && x.length <= maxLen);
 
-function validSummary(s) {
+function validSummary(kind, s) {
     if (!s || typeof s !== "object" || Array.isArray(s)) return null;
-    if (!isPosInt(s.charges) || !isPosInt(s.rplds) || !isPosInt(s.maxCharges)) return null;
-    if (!isPosInt(s.width) || !isPosInt(s.height) || !isPosInt(s.pieces)) return null;
-    if (!isNonNegInt(s.machines) || !isNonNegInt(s.ducts)) return null;
-    if (typeof s.verified !== "boolean") return null;
-    if (!Array.isArray(s.parts) || !Array.isArray(s.makes) || !Array.isArray(s.inputs) || !Array.isArray(s.synths)) {
+    let clean;
+    if (kind === "plumbing") {
+        if (!isPosInt(s.charges) || !isPosInt(s.rplds) || !isPosInt(s.maxCharges)) return null;
+        if (!isPosInt(s.width) || !isPosInt(s.height) || !isPosInt(s.pieces)) return null;
+        if (!isNonNegInt(s.machines) || !isNonNegInt(s.ducts)) return null;
+        if (typeof s.verified !== "boolean") return null;
+        if (!Array.isArray(s.parts) || !Array.isArray(s.makes) || !Array.isArray(s.inputs) || !Array.isArray(s.synths)) {
+            return null;
+        }
+        clean = {
+            charges: s.charges,
+            rplds: s.rplds,
+            maxCharges: s.maxCharges,
+            width: s.width,
+            height: s.height,
+            pieces: s.pieces,
+            machines: s.machines,
+            ducts: s.ducts,
+            parts: s.parts,
+            makes: s.makes,
+            inputs: s.inputs,
+            synths: s.synths,
+            verified: s.verified,
+        };
+    } else if (kind === "atmos") {
+        if (!isNonNegInt(s.charges) || !isNonNegInt(s.rpds) || !isPosInt(s.maxCharges)) return null;
+        if (!isPosInt(s.width) || !isPosInt(s.height) || !isPosInt(s.pieces)) return null;
+        if (!isNonNegInt(s.devices) || !isNonNegInt(s.pipes)) return null;
+        if (typeof s.verified !== "boolean") return null;
+        if (!Array.isArray(s.parts) || !isStrArray(s.makes) || !isStrArray(s.inputs)) return null;
+        if (s.peakTempK !== undefined && s.peakTempK !== null && !Number.isFinite(s.peakTempK)) return null;
+        if (s.peakKpa !== undefined && s.peakKpa !== null && !Number.isFinite(s.peakKpa)) return null;
+        clean = {
+            charges: s.charges,
+            rpds: s.rpds,
+            maxCharges: s.maxCharges,
+            width: s.width,
+            height: s.height,
+            pieces: s.pieces,
+            devices: s.devices,
+            pipes: s.pipes,
+            parts: s.parts,
+            makes: s.makes,
+            inputs: s.inputs,
+            ...(s.peakTempK != null ? { peakTempK: s.peakTempK } : {}),
+            ...(s.peakKpa != null ? { peakKpa: s.peakKpa } : {}),
+            verified: s.verified,
+        };
+    } else if (kind === "botany") {
+        if (!isShortStr(s.species, 80) || !isShortStr(s.speciesName, 80)) return null;
+        if (!isIntIn(s.potency, 0, 100) || !isIntIn(s.yield, 0, 20)) return null;
+        if (!isIntIn(s.lifespan, 0, 300) || !isIntIn(s.endurance, 0, 300)) return null;
+        if (!isIntIn(s.trays, 1, 12)) return null;
+        if (typeof s.verified !== "boolean") return null;
+        if (!Array.isArray(s.chems) || !isStrArray(s.traits)) return null;
+        clean = {
+            species: s.species.trim(),
+            speciesName: s.speciesName.trim(),
+            potency: s.potency,
+            yield: s.yield,
+            lifespan: s.lifespan,
+            endurance: s.endurance,
+            chems: s.chems,
+            traits: s.traits,
+            trays: s.trays,
+            verified: s.verified,
+        };
+    } else {
         return null;
     }
-    const clean = {
-        charges: s.charges,
-        rplds: s.rplds,
-        maxCharges: s.maxCharges,
-        width: s.width,
-        height: s.height,
-        pieces: s.pieces,
-        machines: s.machines,
-        ducts: s.ducts,
-        parts: s.parts,
-        makes: s.makes,
-        inputs: s.inputs,
-        synths: s.synths,
-        verified: s.verified,
-    };
     const raw = JSON.stringify(clean);
     return raw.length <= 6000 ? raw : null;
 }
@@ -76,6 +129,7 @@ function rowToBuild(row) {
     }
     return {
         id: row.id,
+        kind: row.kind || "plumbing",
         at: row.at,
         title: row.title,
         author: row.author,
@@ -93,19 +147,30 @@ async function listOrGet(request, env) {
     if (id !== null) {
         if (!/^[a-z0-9]{6,16}$/.test(id)) return [400, "Bad build id"];
         const row = await env.DB.prepare(
-            "SELECT id, at, title, author, note, parent_id, parent_title, encoded, summary FROM builds WHERE id = ?",
+            "SELECT id, kind, at, title, author, note, parent_id, parent_title, encoded, summary FROM builds WHERE id = ?",
         ).bind(id).first();
         return row ? [200, rowToBuild(row)] : [404, "Build not found"];
     }
+    const kindParam = url.searchParams.get("kind");
+    if (kindParam === "all") {
+        const { results } = await env.DB.prepare(
+            "SELECT id, kind, at, title, author, note, parent_id, parent_title, encoded, summary FROM builds ORDER BY at DESC LIMIT 200",
+        ).all();
+        return [200, results.map(rowToBuild)];
+    }
+    const kind = kindParam || "plumbing";
+    if (!KINDS.has(kind)) return [400, "Invalid kind"];
     const { results } = await env.DB.prepare(
-        "SELECT id, at, title, author, note, parent_id, parent_title, encoded, summary FROM builds ORDER BY at DESC LIMIT 200",
-    ).all();
+        "SELECT id, kind, at, title, author, note, parent_id, parent_title, encoded, summary FROM builds WHERE kind = ? ORDER BY at DESC LIMIT 200",
+    ).bind(kind).all();
     return [200, results.map(rowToBuild)];
 }
 
 async function publish(request, env) {
     const body = await request.json().catch(() => null);
     if (!body || typeof body !== "object") return [400, "Invalid JSON"];
+    const kind = body.kind == null ? "plumbing" : String(body.kind);
+    if (!KINDS.has(kind)) return [400, "Invalid kind"];
     const title = typeof body.title === "string" ? body.title.trim() : "";
     if (!title || title.length > 80) return [400, "Title must be 1 to 80 characters"];
     const author = typeof body.author === "string" && body.author.trim() ? body.author.trim() : "Anonymous";
@@ -114,7 +179,7 @@ async function publish(request, env) {
     if (note.length > 500) return [400, "Note must be at most 500 characters"];
     const encoded = typeof body.encoded === "string" ? body.encoded : "";
     if (!/^[A-Za-z0-9_-]{8,32000}$/.test(encoded)) return [400, "Invalid build data"];
-    const summaryJson = validSummary(body.summary);
+    const summaryJson = validSummary(kind, body.summary);
     if (!summaryJson) return [400, "Invalid build summary"];
     const parentId = body.parentId == null ? null : String(body.parentId);
     if (parentId !== null && !/^[a-z0-9]{6,16}$/.test(parentId)) return [400, "Invalid parentId"];
@@ -132,11 +197,12 @@ async function publish(request, env) {
     await env.DB.batch([
         env.DB.prepare("INSERT INTO senders (who, at) VALUES (?, ?)").bind(who, now),
         env.DB.prepare(
-            "INSERT INTO builds (id, at, title, author, note, parent_id, parent_title, encoded, summary) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        ).bind(id, now, title, author, note, parentId, parentTitle, encoded, summaryJson),
+            "INSERT INTO builds (id, kind, at, title, author, note, parent_id, parent_title, encoded, summary) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        ).bind(id, kind, now, title, author, note, parentId, parentTitle, encoded, summaryJson),
     ]);
     return [201, {
         id,
+        kind,
         at: now,
         title,
         author,

@@ -10,7 +10,7 @@ const stamp = require("./stamp.js");
 
 const docs = path.join(__dirname, "docs");
 const read = (file) => fs.readFileSync(path.join(docs, file), "utf-8");
-const data = { ...JSON.parse(read("data/index.json")), builds: JSON.parse(read("data/plumbing.json")), grinder: JSON.parse(read("data/grinder.json")) };
+const data = { ...JSON.parse(read("data/index.json")), builds: JSON.parse(read("data/plumbing.json")), grinder: JSON.parse(read("data/grinder.json")), atmos: JSON.parse(read("data/atmos.json")) };
 
 const state = (over = {}) => ({ view: "auto", page: "", variant: "", aim: 0, ratio: false, search: "", size: 60, box: "", pins: new Set(),
     folded: new Set(), opened: new Set(data.extras.map((s) => s.title)), labels: {}, ticks: new Set(), ...over });
@@ -25,6 +25,15 @@ function check(html, where) {
         assert.ok(fs.existsSync(path.join(docs, src)), `${where}: ${src}`);
     }
     for (const [, view, id] of html.matchAll(/href="#\/(\w+)\/([^"]+)"/g)) {
+        if (view === "atmos") {
+            const [sub, itemId] = id.split("/");
+            if (["gas", "reaction", "rpd"].includes(sub) && itemId) {
+                assert.ok(site.findAtmos(data, sub, itemId), `${where}: #/atmos/${id}`);
+            } else {
+                assert.ok(["learn", "gases", "reactions", "rpd", "calc"].includes(sub), `${where}: #/atmos/${id}`);
+            }
+            continue;
+        }
         const [page, variant] = id.split("/");
         const entry = site.find(data, view, page);
         assert.ok(entry, `${where}: #/${view}/${id}`);
@@ -195,6 +204,39 @@ test("grinder lists grindable and juiceable items cleanly with two-way search", 
         const html = site.renderPage(data, state(), entry, recipe(entry).pages[0]);
         assert.match(html, /From the grinder/, id);
         assert.match(html, /href="#\/grind\//, id);
+    }
+});
+
+test("atmos data and every Atmos tab/page render cleanly with cross-links", () => {
+    assert.strictEqual(data.atmos.gases.length, 22);
+    assert.strictEqual(data.atmos.reactions.length, 26);
+    assert.strictEqual(data.atmos.rpd.length, 32);
+    assert.strictEqual(data.atmos.lessons.length, 12);
+    assert.ok(fs.existsSync(path.join(docs, "atmos/index.html")));
+    assert.ok(fs.existsSync(path.join(docs, "atmos/lessons.json")));
+
+    const learnHtml = site.renderAtmosLearn(data);
+    check(learnHtml, "atmos/learn");
+    for (const { id } of data.atmos.lessons) assert.ok(learnHtml.includes(`atmos/#l=${id}"`), id);
+
+    for (const atmosView of ["gases", "reactions", "rpd"]) {
+        const html = site.renderAtmosList(data, state({ dept: "atmos", atmosView }));
+        check(html, `atmos/${atmosView}`);
+        assert.match(html, /class="tile/, atmosView);
+    }
+    check(site.renderAtmosCalc(data), "atmos/calc");
+
+    for (const g of data.atmos.gases) check(site.renderAtmosPage(data, "gas", g), `atmos/gas/${g.id}`);
+    for (const r of data.atmos.reactions) check(site.renderAtmosPage(data, "reaction", r), `atmos/reaction/${r.id}`);
+    for (const p of data.atmos.rpd) check(site.renderAtmosPage(data, "rpd", p), `atmos/rpd/${p.id}`);
+
+    // Cross-links from Chem to Atmos for condensable gases present in Chem.
+    for (const id of ["Healium", "Frezon", "Ammonia", "Plasma"]) {
+        const entry = site.find(data, "book", id);
+        assert.ok(entry, `missing chem entry ${id}`);
+        const html = site.renderPage(data, state(), entry, recipe(entry).pages[0]);
+        assert.match(html, /From Atmos \(Gas Condenser\)/, id);
+        assert.match(html, new RegExp(`href="#/atmos/gas/${id}"`), id);
     }
 });
 

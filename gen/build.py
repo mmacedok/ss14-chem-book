@@ -17,6 +17,7 @@ from pathlib import Path
 
 from PIL import Image, ImageChops
 
+import atmos_book
 import book
 import grinder
 import items
@@ -578,6 +579,24 @@ def main() -> None:
             data_row["p"] = True
         grinder_data[item["id"]] = data_row
     (DATA / "grinder.json").write_text(json.dumps(grinder_data, separators=(",", ":")), encoding="utf-8")
+
+    # Build Atmos reference data after hidden/found Chem recipe loops so gas reagents
+    # enter index["reagents"] without pulling extra Chem pages.
+    atmos = atmos_book.load_atmos(RESOURCES, sprite_fn=sprite, lessons_path=DOCS / "atmos/lessons.json")
+    atmos["icons"] = {
+        "rpd": sprite(TEXTURES / "_Starlight/Objects/Tools/rpd.rsi/icon.png"),
+        "freezer": sprite(TEXTURES / "Structures/Piping/Atmospherics/thermomachine.rsi/freezerOn.png"),
+        "fire": sprite(TEXTURES / "Effects/fire.rsi/1.png"),
+        "airalarm": next((r["img"] for r in atmos["rpd"] if r["id"] == "AirAlarm"), ""),
+        "filter": next((r["img"] for r in atmos["rpd"] if r["id"] == "FilterGas"), ""),
+        "mixer": next((r["img"] for r in atmos["rpd"] if r["id"] == "MixerGasMolar"), ""),
+        "pipe": next((r["img"] for r in atmos["rpd"] if r["id"] == "PipeStraight"), ""),
+    }
+    for gas in atmos["gases"]:
+        reagent_id = gas.get("reagent")
+        if reagent_id and reagent_id in guide.solver.names:
+            guide.wanted.add(reagent_id)
+    (DATA / "atmos.json").write_text(json.dumps(atmos, separators=(",", ":")), encoding="utf-8")
 
     containers = [{"name": c["name"], "size": c["size"], "img": sprite(c["sprite"])} for c in load_containers()]
     styles = {title: {"colour": colour, "badge": sprite(TEXTURES / badge),

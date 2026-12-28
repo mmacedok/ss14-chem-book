@@ -407,6 +407,287 @@ function fromGrinderCard(data, entry) {
         + `</div>`;
 }
 
+/** Starlight gases that condense into this chemical in a Gas Condenser. */
+function fromAtmosCard(data, entry) {
+    if (!data.atmos || !data.atmos.gases) return "";
+    const hits = data.atmos.gases.filter((g) => g.reagent === entry.k);
+    if (!hits.length) return "";
+    const ratio = data.atmos.constants.condenserMultiplier;
+    return `<div class="card"><div class="head">From Atmos (Gas Condenser)</div>`
+        + hits.map((g) => `<div class="row" style="--c:${esc(g.ink)}">`
+            + `<span class="gas-swatch" style="background:${esc(g.color)}">${esc(g.abbr)}</span>`
+            + `<a class="name" href="#/atmos/gas/${esc(g.id)}">${esc(g.name)}</a>`
+            + `<span class="presses">${ratio} u/mol · ~400u/can</span></div>`).join("")
+        + `</div>`;
+}
+
+// ---------------------------------------------------------------- atmos. Reference, calculators & sandbox.
+
+const ATMOS_TABS = [
+    ["learn", "Build & Learn", "rpd"],
+    ["gases", "Gases", "pipe"],
+    ["reactions", "Reactions", "fire"],
+    ["rpd", "RPD & Devices", "filter"],
+    ["calc", "Calculators", "mixer"],
+];
+
+const atmosTabs = (data) => ATMOS_TABS.map(([id, name, icon]) => ({
+    v: id,
+    name,
+    img: (data.atmos && data.atmos.icons && data.atmos.icons[icon]) || "",
+}));
+
+const kelvinToC = (k) => `${Math.round((k - 273.15) * 10) / 10} °C`;
+const fmtTempWindow = (minK, maxK) => {
+    if (minK != null && maxK != null) return `${minK}–${maxK} K (${kelvinToC(minK)} to ${kelvinToC(maxK)})`;
+    if (minK != null) return `≥ ${minK} K (≥ ${kelvinToC(minK)})`;
+    if (maxK != null) return `≤ ${maxK} K (≤ ${kelvinToC(maxK)})`;
+    return "Any temperature";
+};
+
+function findAtmos(data, kind, id) {
+    if (!data.atmos || !id) return undefined;
+    if (kind === "gas") return data.atmos.gases.find((g) => g.id === id);
+    if (kind === "reaction") return data.atmos.reactions.find((r) => r.id === id);
+    if (kind === "rpd") return data.atmos.rpd.find((r) => r.id === id);
+    return undefined;
+}
+
+function gasChip(data, gasId) {
+    const g = data.atmos.gases.find((x) => x.id === gasId);
+    if (!g) return `<span class="atmos-tag">${esc(gasId)}</span>`;
+    return `<a class="atmos-tag" style="--c:${esc(g.ink)}" href="#/atmos/gas/${esc(g.id)}">`
+        + `<i style="background:${esc(g.color)}"></i>${esc(g.name)}</a>`;
+}
+
+function renderAtmosLearn(data) {
+    const lessons = (data.atmos && data.atmos.lessons) || [];
+    const firstId = lessons.length ? lessons[0].id : "meet-air";
+    const rpdIcon = (data.atmos && data.atmos.icons && data.atmos.icons.rpd) || "";
+    const parts = [];
+    for (const lesson of lessons) {
+        const key = lesson.part || "Lessons";
+        let group = parts.find((p) => p[0] === key);
+        if (!group) parts.push((group = [key, []]));
+        group[1].push(lesson);
+    }
+    let idx = 0;
+    return `<div class="learn"><div class="card hero">`
+        + (rpdIcon ? `<img class="atmos-hero-img" src="${esc(rpdIcon)}" alt="RPD pipe dispenser">` : "")
+        + `<div><h1>Build &amp; Learn Atmos</h1>`
+        + `<p>Never touched Atmospherics? Start from zero: learn what breathable air is, how Distro and Waste pipes work across 5 layers, how to fix broken rooms, and how to synthesize Tritium, Frezon, BZ, and liquid reagents.</p>`
+        + `<div class="choices"><a class="main" href="atmos/#l=${esc(firstId)}">Start from zero — Lesson 1</a>`
+        + `<a href="atmos/#community">Community builds</a>`
+        + `<a href="atmos/">Open Atmos sandbox</a></div></div></div>`
+        + parts.map(([part, list]) => banner(data, part, list.length, true)
+            + `<div class="tiles">${list.map((l) => {
+                idx++;
+                return `<a class="tile lesson" style="--c:#48b8d8" href="atmos/#l=${esc(l.id)}">`
+                    + `<span class="icon">${idx}</span><span class="words"><b>${esc(l.title)}</b><small>${esc(l.brief)}</small></span></a>`;
+            }).join("")}</div>`).join("")
+        + `<div id="atmos-community-builds"></div>`
+        + `<p class="dim">Simulated against Starlight's 22 gases, 26 gas reactions, and 32 RPD pieces. `
+        + `<a href="atmos/credits.html">Credits and licences</a></p></div>`;
+}
+
+function renderAtmosList(data, state) {
+    const atmos = data.atmos;
+    const q = state.search.trim().toLowerCase();
+    const match = (...fields) => !q || fields.some((f) => String(f || "").toLowerCase().includes(q));
+    if (state.atmosView === "gases") {
+        const groups = [];
+        for (const g of atmos.gases) {
+            if (!match(g.name, g.id, g.abbr, g.role, g.effects, g.reagent)) continue;
+            let grp = groups.find((x) => x[0] === g.role);
+            if (!grp) groups.push((grp = [g.role, []]));
+            grp[1].push(g);
+        }
+        return groups.map(([role, list]) => banner(data, role, list.length, true)
+            + `<div class="tiles">${list.map((g) => {
+                const on = state.page === `atmos/gas/${g.id}` ? " on" : "";
+                const flags = [g.isFuel && "Fuel", g.isOxidizer && "Oxidizer", g.isModerator && "Stopper"].filter(Boolean).join(" · ");
+                return `<a class="tile${on}" style="--c:${esc(g.ink)}" href="#/atmos/gas/${esc(g.id)}">`
+                    + `<span class="icon"><span class="gas-swatch" style="background:${esc(g.color)}">${esc(g.abbr)}</span></span>`
+                    + `<span class="words"><b>${esc(g.name)}</b><small>${esc(flags || g.role)}</small></span>`
+                    + `<span class="side">${g.molarMass} g</span></a>`;
+            }).join("")}</div>`).join("") || `<p class="dim">Nothing matches "${esc(state.search.trim())}".</p>`;
+    }
+    if (state.atmosView === "reactions") {
+        const list = atmos.reactions.filter((r) => match(r.name, r.id, r.summary, r.tips, r.inputs.join(" "), r.outputs.join(" ")));
+        if (!list.length) return `<p class="dim">Nothing matches "${esc(state.search.trim())}".</p>`;
+        const energyOrder = [["exothermic", "Exothermic (gives heat)"], ["endothermic", "Endothermic (absorbs heat)"], ["neutral", "Thermal / Decomposition"]];
+        return energyOrder.map(([kind, title]) => {
+            const sub = list.filter((r) => r.energy === kind);
+            if (!sub.length) return "";
+            return banner(data, title, sub.length, true)
+                + `<div class="tiles">${sub.map((r) => {
+                    const ink = kind === "exothermic" ? "#ff9f88" : kind === "endothermic" ? "#48b8d8" : "#c5c5d2";
+                    const on = state.page === `atmos/reaction/${r.id}` ? " on" : "";
+                    const formula = `${r.inputs.join(" + ") || "?"} → ${r.outputs.join(" + ") || "Solid"}`;
+                    return `<a class="tile${on}" style="--c:${ink}" href="#/atmos/reaction/${esc(r.id)}">`
+                        + `<span class="icon"><img src="${esc(atmos.icons[kind === "endothermic" ? "freezer" : "fire"])}" alt=""></span>`
+                        + `<span class="words"><b>${esc(r.name)}</b><small>${esc(formula)}</small></span>`
+                        + `<span class="side">${r.maxTempK != null && r.minTempK == null ? `≤${Math.round(r.maxTempK)}K` : r.minTempK != null ? `≥${Math.round(r.minTempK)}K` : "Any"}</span></a>`;
+                }).join("")}</div>`;
+        }).join("");
+    }
+    if (state.atmosView === "rpd") {
+        return atmos.rpdCategories.map((cat) => {
+            const list = atmos.rpd.filter((r) => r.category === cat.id && match(r.name, r.id, r.proto, r.what, r.when));
+            if (!list.length) return "";
+            return banner(data, cat.name, list.length, true)
+                + `<div class="tiles">${list.map((r) => {
+                    const on = state.page === `atmos/rpd/${r.id}` ? " on" : "";
+                    return `<a class="tile${on}" style="--c:#48b8d8" href="#/atmos/rpd/${esc(r.id)}">`
+                        + `<span class="icon">${r.img ? `<img src="${esc(r.img)}" alt="">` : ""}</span>`
+                        + `<span class="words"><b>${esc(r.name)}</b><small>${esc(r.what)}</small></span>`
+                        + `<span class="side">${r.cost} ch</span></a>`;
+                }).join("")}</div>`;
+        }).join("") || `<p class="dim">Nothing matches "${esc(state.search.trim())}".</p>`;
+    }
+    return "";
+}
+
+function renderAtmosPage(data, kind, item) {
+    const closeBtn = `<button data-close-atmos title="Close this page">✕</button>`;
+    if (kind === "gas") {
+        const flags = [
+            item.isFuel && `<span class="atmos-tag fuel">Fuel</span>`,
+            item.isOxidizer && `<span class="atmos-tag oxidizer">Oxidizer</span>`,
+            item.isModerator && `<span class="atmos-tag moderator">Reaction stopper</span>`,
+        ].filter(Boolean).join("");
+        const chemPage = item.reagent ? pageOf(data, item.reagent) : undefined;
+        const rxnList = (ids) => ids.length
+            ? `<div class="atmos-tags">${ids.map((id) => {
+                const rxn = findAtmos(data, "reaction", id);
+                return rxn ? `<a class="atmos-tag" href="#/atmos/reaction/${esc(rxn.id)}">${esc(rxn.name)}</a>` : "";
+            }).join("")}</div>`
+            : `<span class="dim">None</span>`;
+        const canMol = (15000 * 1000) / (data.atmos.constants.R * data.atmos.constants.t20c);
+        const canU = Math.round(canMol * item.condenserRatio);
+        return `<div class="title" style="--c:${esc(item.ink)}">`
+            + `<span class="gas-swatch big" style="background:${esc(item.color)}">${esc(item.abbr)}</span>`
+            + `<div><h1>${esc(item.name)}</h1><div class="head">${esc(item.role)}</div></div>${closeBtn}</div>`
+            + `<div class="blocks">`
+            + (flags ? `<div class="atmos-tags">${flags}</div>` : "")
+            + `<div class="card"><div class="head">Breathing &amp; safety</div><p>${esc(item.effects)}</p></div>`
+            + `<div class="atmos-stats">`
+            + `<div class="atmos-stat"><small>Molar heat capacity</small><b>${item.molarHeatCapacity} J/mol·K</b></div>`
+            + `<div class="atmos-stat"><small>Molar mass</small><b>${item.molarMass} g/mol</b></div>`
+            + `<div class="atmos-stat"><small>Heat cap. ratio (γ)</small><b>${item.heatCapacityRatio}</b></div>`
+            + `<div class="atmos-stat"><small>Enum index</small><b>#${item.index}</b></div></div>`
+            + (item.reagent ? `<div class="card"><div class="head">Gas Condenser (Atmos → Chem)</div>`
+                + `<p>Condenses into <b>${esc(item.reagent)}</b> at <b>${item.condenserRatio} u/mol</b> (~${canU}u per standard 15 MPa canister at 20 °C).</p>`
+                + (chemPage ? `<a class="other" href="#/${chemPage.v}/${chemPage.id}">Open ${esc(chemPage.name)} in Chem</a>` : "")
+                + `</div>` : "")
+            + `<div class="card"><div class="head">Produced by</div>${rxnList(item.producedBy)}</div>`
+            + `<div class="card"><div class="head">Consumed by</div>${rxnList(item.consumedBy)}</div>`
+            + `<a class="other" href="atmos/">Test in the Atmos sandbox</a></div>`;
+    }
+    if (kind === "reaction") {
+        const energyLabel = item.energy === "exothermic" ? "Exothermic (releases heat)"
+            : item.energy === "endothermic" ? "Endothermic (absorbs heat)" : "Neutral / Decomposition";
+        const ink = item.energy === "exothermic" ? "#ff9f88" : item.energy === "endothermic" ? "#48b8d8" : "#d4d4dc";
+        return `<div class="title" style="--c:${ink}">`
+            + `<img src="${esc(data.atmos.icons[item.energy === "endothermic" ? "freezer" : "fire"])}" alt="">`
+            + `<div><h1>${esc(item.name)}</h1><div class="head">${esc(fmtTempWindow(item.minTempK, item.maxTempK))}</div></div>${closeBtn}</div>`
+            + `<div class="blocks">`
+            + `<div class="atmos-tags"><span class="atmos-tag ${esc(item.energy)}">${esc(energyLabel)}</span>`
+            + `<span class="atmos-tag">Priority ${item.priority}</span></div>`
+            + `<div class="card"><div class="head">Inputs</div><div class="atmos-tags">${item.inputs.map((g) => gasChip(data, g)).join("") || `<span class="dim">None</span>`}</div></div>`
+            + `<div class="card"><div class="head">Outputs</div><div class="atmos-tags">${item.outputs.map((g) => gasChip(data, g)).join("") || `<span class="dim">Solid product</span>`}</div></div>`
+            + (item.minRequirements.length ? `<div class="card"><div class="head">Minimum moles required</div>`
+                + item.minRequirements.map(([g, amt]) => `<div class="row">${gasChip(data, g)}<span class="qty">${amt} mol</span></div>`).join("")
+                + `</div>` : "")
+            + `<div class="card"><div class="head">How it works</div><p>${esc(item.summary)}</p></div>`
+            + (item.tips ? `<div class="alert"><b>Tip:</b> ${esc(item.tips)}</div>` : "")
+            + `<a class="other" href="atmos/">Try it in the Atmos sandbox</a></div>`;
+    }
+    const cat = data.atmos.rpdCategories.find((c) => c.id === item.category);
+    return `<div class="title" style="--c:#48b8d8">`
+        + (item.img ? `<img src="${esc(item.img)}" alt="">` : "")
+        + `<div><h1>${esc(item.name)}</h1><div class="head">${esc(cat ? cat.name : item.category)} · ${item.cost} RPD charge${item.cost === 1 ? "" : "s"}</div></div>${closeBtn}</div>`
+        + `<div class="blocks">`
+        + `<div class="atmos-tags"><span class="atmos-tag">${item.hasLayers ? "Supports 5 pipe layers" : "Fixed / joins all layers"}</span>`
+        + `<span class="atmos-tag">${esc(item.proto)}</span></div>`
+        + `<div class="card"><div class="head">What it does</div><p>${esc(item.what)}</p></div>`
+        + `<div class="card"><div class="head">When to use it</div><p>${esc(item.when)}</p></div>`
+        + `<a class="other" href="atmos/">Build with it in the Atmos sandbox</a></div>`;
+}
+
+function renderAtmosCalc(data, calc) {
+    const R = data.atmos.constants.R;
+    const c = calc || { pvP: 101.325, pvV: 2500, pvT: 293.15, pvN: 103.96, pvSolve: "n",
+        mixPct: 21, mixPa: 2000, mixTa: 293.15, mixPb: 800, mixTb: 293.15,
+        condMol: 1871.71, condU: 400 };
+    const pvN = (c.pvP * c.pvV) / (R * Math.max(0.1, c.pvT));
+    const pvP = (c.pvN * R * c.pvT) / Math.max(0.1, c.pvV);
+    const pvT = (c.pvP * c.pvV) / (R * Math.max(1e-6, c.pvN));
+    const pvV = (c.pvN * R * c.pvT) / Math.max(1e-6, c.pvP);
+    const pvOut = c.pvSolve === "P" ? `Pressure = <b>${pvP.toFixed(2)} kPa</b> (${(pvP / 101.325).toFixed(2)} atm)`
+        : c.pvSolve === "V" ? `Volume = <b>${pvV.toFixed(1)} L</b> (${(pvV / 2500).toFixed(2)} tiles)`
+        : c.pvSolve === "T" ? `Temperature = <b>${pvT.toFixed(2)} K</b> (${kelvinToC(pvT)})`
+        : `Moles = <b>${pvN.toFixed(2)} mol</b>`;
+
+    const fA = Math.max(0.01, Math.min(99.99, c.mixPct)) / 100;
+    const fB = 1 - fA;
+    // Density proportional to P / T; Volumetric mixer needs Va/Vb = (fA/(Pa/Ta)) / (fB/(Pb/Tb)).
+    const dA = Math.max(0.01, c.mixPa) / Math.max(0.1, c.mixTa);
+    const dB = Math.max(0.01, c.mixPb) / Math.max(0.1, c.mixTb);
+    const volA = ((fA / dA) / ((fA / dA) + (fB / dB))) * 100;
+    const volB = 100 - volA;
+    const naiveMolarPctA = ((fA * dA) / ((fA * dA) + (fB * dB))) * 100;
+
+    const ratio = data.atmos.constants.condenserMultiplier;
+    const canMol = (15000 * 1000) / (R * data.atmos.constants.t20c);
+    const outU = c.condMol * ratio;
+    const needMol = c.condU / ratio;
+
+    return `<div class="calc-grid">`
+        + `<section class="card calc-card"><h2>Ideal Gas Law (PV = nRT)</h2>`
+        + `<p class="dim">Solve any variable using Starlight's exact gas constant R = ${R}.</p>`
+        + `<div class="calc-presets">`
+        + `<button data-pv-v="2500">1 Tile (2500 L)</button>`
+        + `<button data-pv-v="1000">Canister (1000 L)</button>`
+        + `<button data-pv-v="70">1 Pipe (70 L)</button></div>`
+        + `<div class="calc-fields">`
+        + `<label class="calc-field">Pressure (kPa)<input type="number" step="any" data-calc="pvP" value="${c.pvP}"></label>`
+        + `<label class="calc-field">Volume (L)<input type="number" step="any" data-calc="pvV" value="${c.pvV}"></label>`
+        + `<label class="calc-field">Temp (K)<input type="number" step="any" data-calc="pvT" value="${c.pvT}"></label>`
+        + `<label class="calc-field">Moles (mol)<input type="number" step="any" data-calc="pvN" value="${c.pvN}"></label></div>`
+        + `<div class="calc-presets">`
+        + [["P", "Solve P"], ["V", "Solve V"], ["T", "Solve T"], ["n", "Solve n"]].map(([k, lbl]) =>
+            `<button data-pv-solve="${k}" class="${c.pvSolve === k ? "main" : ""}">${lbl}</button>`).join("")
+        + `</div><div class="calc-out" id="calc-pv-out"><span>${pvOut}</span></div></section>`
+
+        + `<section class="card calc-card"><h2>Mixer Ratio: Volumetric vs Molar</h2>`
+        + `<p class="dim">When inputs have different pressures or temperatures, a Volumetric Mixer skews the ratio!</p>`
+        + `<div class="calc-presets">`
+        + `<button data-mix-preset="distro">Distro 21/79</button>`
+        + `<button data-mix-preset="trit">Tritium Burn 99/1</button>`
+        + `<button data-mix-preset="bz">BZ 60/40</button></div>`
+        + `<div class="calc-fields">`
+        + `<label class="calc-field">Target Gas A %<input type="number" step="any" data-calc="mixPct" value="${c.mixPct}"></label>`
+        + `<label class="calc-field">Input A kPa<input type="number" step="any" data-calc="mixPa" value="${c.mixPa}"></label>`
+        + `<label class="calc-field">Input A K<input type="number" step="any" data-calc="mixTa" value="${c.mixTa}"></label>`
+        + `<label class="calc-field">Input B kPa<input type="number" step="any" data-calc="mixPb" value="${c.mixPb}"></label>`
+        + `<label class="calc-field">Input B K<input type="number" step="any" data-calc="mixTb" value="${c.mixTb}"></label></div>`
+        + `<div class="calc-out" id="calc-mix-out">`
+        + `<span><b>Molar Mixer:</b> ${c.mixPct.toFixed(1)}% A / ${(100 - c.mixPct).toFixed(1)}% B (always exact!)</span>`
+        + `<span><b>Volumetric Mixer:</b> set ${volA.toFixed(1)}% A / ${volB.toFixed(1)}% B</span>`
+        + `<span class="dim">A naive Volumetric Mixer set to ${c.mixPct.toFixed(1)}% would actually give ${naiveMolarPctA.toFixed(1)}% A by moles.</span></div></section>`
+
+        + `<section class="card calc-card"><h2>Gas Condenser Yield</h2>`
+        + `<p class="dim">Exact Starlight ratio: <b>${ratio} u</b> of reagent per mole of gas.</p>`
+        + `<div class="calc-fields">`
+        + `<label class="calc-field">Gas moles (mol)<input type="number" step="any" data-calc="condMol" value="${c.condMol}"></label>`
+        + `<label class="calc-field">Target reagent (u)<input type="number" step="any" data-calc="condU" value="${c.condU}"></label></div>`
+        + `<div class="calc-out" id="calc-cond-out">`
+        + `<span>${c.condMol.toFixed(1)} mol → <b>${outU.toFixed(1)}u</b> reagent (${(c.condMol / canMol).toFixed(2)} full canisters)</span>`
+        + `<span>${c.condU.toFixed(1)}u reagent ← <b>${needMol.toFixed(1)} mol</b> gas (${(needMol / canMol).toFixed(2)} full canisters)</span></div></section>`
+        + `</div>`;
+}
+
 /** From a recipe to its plumbing build and back. */
 function otherWay(data, entry) {
     const other = entry.v === "plumbing" ? pageOf(data, entry.k)
@@ -423,6 +704,7 @@ function renderPage(data, state, entry, page) {
         + (entry.od ? note("warn", `Overdose from ${entry.od}u in the body`) : "");
     const hideLabel = entry.v === "blueprint" || entry.v === "grind";
     const fromGrinder = entry.v === "auto" || entry.v === "book" ? fromGrinderCard(data, entry) : "";
+    const fromAtmos = entry.v === "auto" || entry.v === "book" ? fromAtmosCard(data, entry) : "";
     return `<div class="title" style="--c:${entry.ink}"><img src="${entry.img}" alt="">`
         + `<div><h1>${esc(entry.name)}</h1><div class="head">${page.sub}</div></div>`
         + (entry.v === "blueprint" ? "" : `<button data-pin class="${pinned ? "pinned" : ""}" title="${pinned ? "Remove from" : "Keep in"} favourites">`
@@ -432,6 +714,7 @@ function renderPage(data, state, entry, page) {
             + `${esc(v.name)}</a>`).join("")}</div>` : "")
         + `<div class="blocks">${first}${page.blocks.map((b) => renderBlock(data, state, entry, b)).join("")}`
         + fromGrinder
+        + fromAtmos
         + otherWay(data, entry)
         + (entry.desc ? note("dim", entry.desc) : "") + "</div>"
         + (hideLabel ? "" : `<div class="labeler" style="--c:${entry.ink}"><span class="head">Label</span>`
@@ -457,6 +740,10 @@ function start() {
         } catch { /* Same. */ }
     };
     const state = {
+        dept: "chem", atmosView: "learn", atmosKind: "", atmosItem: null,
+        calc: { pvP: 101.325, pvV: 2500, pvT: 293.15, pvN: 103.96, pvSolve: "n",
+            mixPct: 21, mixPa: 2000, mixTa: 293.15, mixPb: 800, mixTb: 293.15,
+            condMol: 1871.71, condU: 400 },
         view: "auto", page: "", variant: "", aim: stored("aim", 0), ratio: stored("ratio", false), search: "", size: stored("size", 60), box: stored("box", ""),
         pins: new Set(stored("pins", [])), folded: new Set(stored("folded", [])),
         opened: new Set(stored("opened", [])), labels: stored("labels", {}), ticks: new Set(),
@@ -464,6 +751,7 @@ function start() {
     const files = new Map();
     let data, entry = null, shown = null, asked = 0, toasting;
     let communityBuilds = null, communityLoading = false;
+    let atmosBuilds = null, atmosBuildsLoading = false;
 
     function renderCommunityBuilds(box) {
         if (!box || communityBuilds === null) return;
@@ -505,18 +793,76 @@ function start() {
             .finally(() => { communityLoading = false; });
     }
 
+    function renderAtmosCommunityBuilds(box) {
+        if (!box || atmosBuilds === null) return;
+        const head = `<div class="community-head"><h2>Community Atmos builds</h2>`
+            + `<a href="atmos/#community">Browse &amp; publish in the sandbox</a></div>`;
+        if (!atmosBuilds.length) {
+            box.innerHTML = head + `<p class="dim">No community Atmos builds yet — build one in the sandbox and hit Publish!</p>`;
+            return;
+        }
+        const cards = atmosBuilds.slice(0, 12).map((b) => {
+            const sum = b.summary || {};
+            const makes = (sum.makes || []).join(", ");
+            const rpd = sum.rpds === 1 ? "RPD" : "RPDs";
+            const sub = [`by ${b.author || "Anonymous"}`, makes, `${sum.width || 0}×${sum.height || 0}`]
+                .filter(Boolean).join(" · ");
+            return `<a class="tile" style="--c:#48b8d8" href="atmos/#s=${esc(b.id)}">`
+                + `<span class="icon"><img src="${esc(data.atmos.icons.rpd)}" alt=""></span>`
+                + `<span class="words"><b>${esc(b.title)}</b><small>${esc(sub)}</small></span>`
+                + `<span class="side">${esc(sum.charges || 0)} ch<br><small class="dim">${esc(sum.rpds || 0)} ${rpd}</small></span></a>`;
+        }).join("");
+        box.innerHTML = head + `<div class="tiles">${cards}</div>`;
+    }
+
+    function loadAtmosBuilds() {
+        const box = byId("atmos-community-builds");
+        if (!box) return;
+        if (atmosBuilds !== null) return renderAtmosCommunityBuilds(box);
+        if (atmosBuildsLoading) return;
+        atmosBuildsLoading = true;
+        fetch(`${BUILDS}?kind=atmos`, { cache: "no-store" })
+            .then((reply) => (reply.ok ? reply.json() : Promise.reject(reply.status)))
+            .then((rows) => {
+                atmosBuilds = Array.isArray(rows) ? rows : [];
+                renderAtmosCommunityBuilds(byId("atmos-community-builds"));
+            })
+            .catch(() => { /* Quietly hide when offline. */ })
+            .finally(() => { atmosBuildsLoading = false; });
+    }
+
     function drawList() {
+        if (state.dept === "atmos") {
+            byId("list").innerHTML = state.atmosView === "calc" ? renderAtmosCalc(data, state.calc)
+                : state.atmosView === "learn" && !state.search.trim() ? renderAtmosLearn(data)
+                : renderAtmosList(data, state);
+            if (state.atmosView === "learn" && !state.search.trim()) loadAtmosBuilds();
+            return;
+        }
         byId("list").innerHTML = state.view === "extras" ? renderExtras(data, state)
             : state.view === "learn" && !state.search.trim() ? renderLearn(data) : renderList(data, state);
         if (state.view === "learn" && !state.search.trim()) loadCommunityBuilds();
     }
 
     function drawChrome() {
-        byId("tabs").innerHTML = data.views.map((v) => `<a href="#/${v.v}" class="${v.v === state.view
-            && !state.search ? "on" : ""}"><img src="${v.img}" alt="">${esc(v.name)}</a>`).join("");
+        const isAtmos = state.dept === "atmos";
+        document.body.classList.toggle("dept-atmos", isAtmos);
+        for (const a of document.querySelectorAll("#depts a")) {
+            a.classList.toggle("on", a.dataset.dept === state.dept);
+        }
+        byId("search").placeholder = isAtmos
+            ? "Search Atmos: oxygen, frezon, tritium, scrubber, manifold..."
+            : "Search: bicaridine, burns, plasteel, grenade...";
+        if (isAtmos) {
+            byId("tabs").innerHTML = atmosTabs(data).map((v) => `<a href="#/atmos/${v.v}" class="${v.v === state.atmosView
+                && !state.search ? "on" : ""}"><img src="${esc(v.img)}" alt="">${esc(v.name)}</a>`).join("");
+        } else {
+            byId("tabs").innerHTML = data.views.map((v) => `<a href="#/${v.v}" class="${v.v === state.view
+                && !state.search ? "on" : ""}"><img src="${v.img}" alt="">${esc(v.name)}</a>`).join("");
+        }
         const tab = byId("tabs").querySelector(".on");
         if (tab) byId("tabs").scrollLeft = tab.offsetLeft - (byId("tabs").clientWidth - tab.offsetWidth) / 2;
-        for (const id of ["strip", "aims"]) byId(id).hidden = state.view === "learn" && !entry; // Nothing to measure there.
+        for (const id of ["strip", "aims"]) byId(id).hidden = isAtmos || (state.view === "learn" && !entry); // Nothing to measure there.
         const bySize = !state.aim && !state.ratio;
         const same = data.containers.filter((c) => c.size === state.size);
         const chosen = same.find((c) => c.name === state.box) || same[0];
@@ -534,6 +880,15 @@ function start() {
 
     async function drawPage() {
         const panel = byId("panel");
+        if (state.dept === "atmos") {
+            panel.hidden = !state.atmosItem;
+            document.body.classList.toggle("paged", !!state.atmosItem);
+            if (!state.atmosItem) return;
+            hideTip();
+            panel.innerHTML = renderAtmosPage(data, state.atmosKind, state.atmosItem);
+            panel.scrollTop = 0;
+            return;
+        }
         panel.hidden = !entry;
         document.body.classList.toggle("paged", !!entry);
         if (!entry) return;
@@ -571,6 +926,27 @@ function start() {
 
     function route() {
         const [, view, id, variant] = location.hash.split("/");
+        if (view === "atmos") {
+            state.dept = "atmos";
+            entry = null;
+            state.atmosKind = "";
+            state.atmosItem = null;
+            if (id === "gas" || id === "reaction" || id === "rpd") {
+                state.atmosView = id === "rpd" ? "rpd" : id + "s";
+                state.atmosKind = id;
+                state.atmosItem = findAtmos(data, id, variant) || null;
+                state.page = state.atmosItem ? `atmos/${id}/${state.atmosItem.id}` : "";
+            } else {
+                state.atmosView = ["learn", "gases", "reactions", "rpd", "calc"].includes(id) ? id : "learn";
+                state.page = "";
+            }
+            draw();
+            if (state.atmosItem && matchMedia("(max-width: 1000px)").matches) byId("tabs").scrollIntoView();
+            return;
+        }
+        state.dept = "chem";
+        state.atmosKind = "";
+        state.atmosItem = null;
         if (view === "try") { // #/try/<page>, a short link to a build in the sandbox. Chem Solver uses it.
             const build = find(data, id, variant);
             if (build) return void sandboxLink(sandboxBuild(data, build)).then((link) => location.replace(link));
@@ -673,12 +1049,20 @@ function start() {
     document.addEventListener("scroll", hideTip, true);
 
     document.addEventListener("click", (event) => {
-        const hit = event.target.closest("[data-size],[data-fold],[data-tick],[data-pin],[data-close],"
+        const hit = event.target.closest("[data-size],[data-fold],[data-tick],[data-pin],[data-close],[data-close-atmos],"
             + "[data-copy],[data-copy-label],[data-reset],[data-aim],[data-ratio],[data-feedback],[data-news],"
-            + "[data-send],[data-sandbox]");
+            + "[data-send],[data-sandbox],[data-pv-solve],[data-pv-v],[data-mix-preset]");
         if (!hit) return;
-        const { size, box, fold, tick, copy: words, ink, aim, send } = hit.dataset;
-        if (aim || "ratio" in hit.dataset) {
+        const { size, box, fold, tick, copy: words, ink, aim, send, pvSolve, pvV, mixPreset } = hit.dataset;
+        if (pvSolve) { state.calc.pvSolve = pvSolve; drawList(); }
+        else if (pvV) { state.calc.pvV = Number(pvV); drawList(); }
+        else if (mixPreset) {
+            if (mixPreset === "distro") Object.assign(state.calc, { mixPct: 21, mixPa: 2000, mixTa: 293.15, mixPb: 800, mixTb: 293.15 });
+            else if (mixPreset === "trit") Object.assign(state.calc, { mixPct: 99, mixPa: 1500, mixTa: 293.15, mixPb: 1500, mixTb: 293.15 });
+            else if (mixPreset === "bz") Object.assign(state.calc, { mixPct: 60, mixPa: 1000, mixTa: 293.15, mixPb: 1000, mixTb: 293.15 });
+            drawList();
+        } else if ("closeAtmos" in hit.dataset) location.hash = "#/atmos/" + state.atmosView;
+        else if (aim || "ratio" in hit.dataset) {
             // A second click goes back to the container.
             if (aim) aimFor(state.aim === Number(aim) ? 0 : Number(aim));
             else aimFor(0, !state.ratio);
@@ -711,10 +1095,40 @@ function start() {
     });
 
     document.addEventListener("input", (event) => {
-        const { id, value } = event.target;
-        if (id === "search") {
+        const { id, value, dataset } = event.target;
+        if (dataset && dataset.calc) {
+            const num = Number(value);
+            if (Number.isFinite(num)) {
+                state.calc[dataset.calc] = num;
+                const R = data.atmos.constants.R;
+                const ratio = data.atmos.constants.condenserMultiplier;
+                const c = state.calc;
+                if (byId("calc-pv-out")) {
+                    const out = c.pvSolve === "P" ? `Pressure = <b>${((c.pvN * R * c.pvT) / Math.max(0.1, c.pvV)).toFixed(2)} kPa</b> (${(((c.pvN * R * c.pvT) / Math.max(0.1, c.pvV)) / 101.325).toFixed(2)} atm)`
+                        : c.pvSolve === "V" ? `Volume = <b>${((c.pvN * R * c.pvT) / Math.max(1e-6, c.pvP)).toFixed(1)} L</b> (${(((c.pvN * R * c.pvT) / Math.max(1e-6, c.pvP)) / 2500).toFixed(2)} tiles)`
+                        : c.pvSolve === "T" ? `Temperature = <b>${((c.pvP * c.pvV) / (R * Math.max(1e-6, c.pvN))).toFixed(2)} K</b> (${kelvinToC((c.pvP * c.pvV) / (R * Math.max(1e-6, c.pvN)))})`
+                        : `Moles = <b>${((c.pvP * c.pvV) / (R * Math.max(0.1, c.pvT))).toFixed(2)} mol</b>`;
+                    byId("calc-pv-out").innerHTML = `<span>${out}</span>`;
+                }
+                if (byId("calc-mix-out")) {
+                    const fA = Math.max(0.01, Math.min(99.99, c.mixPct)) / 100, fB = 1 - fA;
+                    const dA = Math.max(0.01, c.mixPa) / Math.max(0.1, c.mixTa), dB = Math.max(0.01, c.mixPb) / Math.max(0.1, c.mixTb);
+                    const volA = ((fA / dA) / ((fA / dA) + (fB / dB))) * 100;
+                    const naiveA = ((fA * dA) / ((fA * dA) + (fB * dB))) * 100;
+                    byId("calc-mix-out").innerHTML = `<span><b>Molar Mixer:</b> ${c.mixPct.toFixed(1)}% A / ${(100 - c.mixPct).toFixed(1)}% B (always exact!)</span>`
+                        + `<span><b>Volumetric Mixer:</b> set ${volA.toFixed(1)}% A / ${(100 - volA).toFixed(1)}% B</span>`
+                        + `<span class="dim">A naive Volumetric Mixer set to ${c.mixPct.toFixed(1)}% would actually give ${naiveA.toFixed(1)}% A by moles.</span>`;
+                }
+                if (byId("calc-cond-out")) {
+                    const canMol = (15000 * 1000) / (R * data.atmos.constants.t20c);
+                    byId("calc-cond-out").innerHTML = `<span>${c.condMol.toFixed(1)} mol → <b>${(c.condMol * ratio).toFixed(1)}u</b> reagent (${(c.condMol / canMol).toFixed(2)} full canisters)</span>`
+                        + `<span>${c.condU.toFixed(1)}u reagent ← <b>${(c.condU / ratio).toFixed(1)} mol</b> gas (${((c.condU / ratio) / canMol).toFixed(2)} full canisters)</span>`;
+                }
+            }
+        } else if (id === "search") {
             state.search = value;
             if (entry && matchMedia("(max-width: 1000px)").matches) location.hash = "#/" + state.view;
+            if (state.dept === "atmos" && state.atmosView === "learn" && value.trim()) state.atmosView = "gases";
             drawChrome();
             drawList();
         } else if (id === "amount" && Number(value) >= 5) {
@@ -729,6 +1143,10 @@ function start() {
         }
     });
 
+    byId("depts").addEventListener("click", () => {
+        state.search = byId("search").value = "";
+    });
+
     byId("tabs").addEventListener("click", () => {
         state.search = byId("search").value = "";
         draw();
@@ -739,7 +1157,7 @@ function start() {
         if (event.key === "Escape") {
             state.search = byId("search").value = "";
             draw();
-        } else if (event.key === "Enter" && event.target.id === "search" && state.view !== "extras") {
+        } else if (event.key === "Enter" && event.target.id === "search" && state.dept === "chem" && state.view !== "extras") {
             const first = sections(data, state)[0];
             if (first) location.hash = `#/${first[1][0].v}/${first[1][0].id}`;
         }
@@ -747,14 +1165,14 @@ function start() {
 
     window.addEventListener("hashchange", route);
 
-    Promise.all(["index", "plumbing", "grinder"].map((file) => fetch(`data/${file}.json`, { cache: "no-cache" }).then((reply) => reply.json()))).then(([index, builds, grinder]) => {
-        data = { ...index, builds, grinder };
+    Promise.all(["index", "plumbing", "grinder", "atmos"].map((file) => fetch(`data/${file}.json`, { cache: "no-cache" }).then((reply) => reply.json()))).then(([index, builds, grinder, atmos]) => {
+        data = { ...index, builds, grinder, atmos };
         byId("version").textContent = `Starlight game files of ${data.version.date} (${data.version.commit})`;
         route();
     }).catch(() => {
-        byId("list").innerHTML = '<p class="warn">Could not load the recipes. Reload the page.</p>';
+        byId("list").innerHTML = '<p class="warn">Could not load the data. Reload the page.</p>';
     });
 }
 
 if (typeof document !== "undefined") start();
-else module.exports = { blueprintPlan, colouredLabel, feedbackContext, find, fromGrinderCard, grinderPage, pageFor, pageOf, plumbingPage, renderLearn, sandboxBuild, sandboxLink, renderExtras, renderList, renderPage, sizeIndex };
+else module.exports = { ATMOS_TABS, atmosTabs, blueprintPlan, colouredLabel, feedbackContext, find, findAtmos, fromAtmosCard, fromGrinderCard, grinderPage, pageFor, pageOf, plumbingPage, renderAtmosCalc, renderAtmosLearn, renderAtmosList, renderAtmosPage, renderLearn, sandboxBuild, sandboxLink, renderExtras, renderList, renderPage, sizeIndex };

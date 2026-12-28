@@ -3,7 +3,7 @@
 @font-face { font-family: "Noto Game"; src: url("fonts/NotoSans-Bold.ttf"); font-weight: bold; font-display: swap; }
 
 :root { --bg: #16161a; --panel: #1f1f25; --card: #2b2b33; --line: #42424d; --text: #f0f0f3; --dim: #a9a9b6;
-    --gold: #e3bb6b; --good: #74d680; --warn: #f5b84e; color-scheme: dark; }
+    --gold: #e3bb6b; --atmos: #48b8d8; --botany: #539c00; --good: #74d680; --warn: #f5b84e; --bad: #ff7b7b; color-scheme: dark; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0 auto; max-width: 1800px; padding: 14px; background: var(--bg); color: var(--text);
@@ -19,8 +19,17 @@ button:hover { background: var(--line); }
 .warn { color: var(--warn); }
 .head { font-weight: bold; font-size: 15px; }
 
-header { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
-.brand { font: 24px Boxfont, sans-serif; text-decoration: none; }
+header { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.brand { font: 24px Boxfont, sans-serif; text-decoration: none; white-space: nowrap; }
+#depts { display: flex; gap: 4px; margin: 0; padding: 3px; background: var(--panel); border-radius: 10px; overflow: visible; flex: none; }
+#depts a { flex: none; padding: 5px 12px; border-radius: 7px; font-size: 14px; color: var(--dim); }
+#depts a img { width: 18px; height: 18px; }
+#depts a.on[data-dept="chem"] { background: var(--gold); color: var(--bg); }
+#depts a.on[data-dept="atmos"] { background: var(--atmos); color: var(--bg); }
+body.dept-atmos { --accent: var(--atmos); }
+body.dept-atmos #tabs a.on { background: var(--atmos); color: var(--bg); }
+body.dept-atmos .hero h1, body.dept-atmos .community-head h2 { color: var(--atmos); }
+body.dept-atmos .main { background: var(--atmos); color: var(--bg); }
 #search { flex: 1; min-width: 220px; background: var(--panel); border: 2px solid transparent; border-radius: 8px;
     padding: 8px 14px; font-size: 17px; }
 #search:focus, #amount:focus, .labeler input:focus { border-color: var(--gold); outline: none; }
@@ -178,6 +187,46 @@ dialog h2 { margin: 0 0 8px; font: 22px Boxfont, sans-serif; color: var(--gold);
 #news-title:focus { outline: none; }
 .message.done { opacity: 0.55; }
 .message .words, .message .dim { white-space: pre-wrap; }
+.dept-badge { display: inline-block; padding: 1px 7px; border-radius: 6px; font-size: 11px; font-weight: bold;
+    vertical-align: middle; margin-right: 4px; background: var(--line); color: var(--text); }
+.dept-badge.plumbing { background: #5999ff33; border: 1px solid #5999ff; color: #9fc5ff; }
+.dept-badge.atmos { background: #48b8d833; border: 1px solid #48b8d8; color: #8adbf2; }
+.dept-badge.botany { background: #539c0033; border: 1px solid #539c00; color: #97e043; }
+
+.gas-swatch { width: 32px; height: 32px; border-radius: 8px; border: 2px solid #ffffff30; display: grid;
+    place-items: center; font: bold 11px "Noto Game", sans-serif; color: #111; text-shadow: 0 0 3px #fff8; }
+.gas-swatch.big { width: 64px; height: 64px; font-size: 18px; border-radius: 12px; }
+.atmos-tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.atmos-tag { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px;
+    font-size: 12px; font-weight: bold; background: var(--card); border: 1px solid var(--line); color: var(--text);
+    text-decoration: none; }
+a.atmos-tag:hover { border-color: var(--c, var(--atmos)); }
+.atmos-tag i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; border: 1px solid #ffffff40; }
+.atmos-tag.exothermic { border-color: #ff6b4a; color: #ff9f88; }
+.atmos-tag.endothermic { border-color: #48b8d8; color: #8adbf2; }
+.atmos-tag.neutral { border-color: var(--line); color: var(--dim); }
+.atmos-tag.fuel { border-color: #ff7043; color: #ffab91; }
+.atmos-tag.oxidizer { border-color: #5999ff; color: #9fc5ff; }
+.atmos-tag.moderator { border-color: #33cccc; color: #8cf0f0; }
+.atmos-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
+.atmos-stat { background: var(--panel); border-radius: 8px; padding: 8px 10px; }
+.atmos-stat small { display: block; color: var(--dim); font-size: 11px; }
+.atmos-stat b { font-size: 15px; }
+.calc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 12px; }
+.calc-card h2 { margin: 0; font: 20px Boxfont, sans-serif; color: var(--atmos); }
+.calc-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.calc-field { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--dim); }
+.calc-field input { background: var(--panel); border: 2px solid transparent; border-radius: 8px; padding: 6px 8px;
+    font-size: 15px; color: var(--text); width: 100%; }
+.calc-field input:focus { border-color: var(--atmos); outline: none; }
+.calc-presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.calc-presets button { font-size: 12px; padding: 4px 10px; background: var(--line); }
+.calc-out { background: var(--panel); border-left: 4px solid var(--atmos); border-radius: 8px; padding: 10px 12px;
+    font-size: 14px; display: flex; flex-direction: column; gap: 4px; }
+.calc-out b { color: var(--atmos); }
+.atmos-hero-img { width: 140px !important; height: 140px; flex: 0 0 140px !important; image-rendering: pixelated !important;
+    background: color-mix(in srgb, var(--atmos) 14%, var(--panel)); border: 2px solid color-mix(in srgb, var(--atmos) 45%, transparent);
+    border-radius: 14px; padding: 16px; }
 
 footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-top: 20px;
     color: var(--dim); font-size: 12px; }
@@ -190,12 +239,12 @@ body.plain { max-width: 800px; overflow-wrap: anywhere; }
     body.paged #list { display: none; }
     #panel { position: static; max-height: none; }
     #strip { flex-direction: column; align-items: stretch; }
-    .brand { width: 100%; }
+    .brand { width: auto; }
     #search { flex-basis: 100%; }
     header { gap: 8px; }
     header button { flex: 1; }
     #aims .dim { width: 100%; }
     #aims button { flex: 1; padding: 6px 4px; }
     /* Below 16px, phones zoom in when a field is tapped. */
-    #feedback textarea, .labeler input { font-size: 16px; }
+    #feedback textarea, .labeler input, .calc-field input { font-size: 16px; }
 }

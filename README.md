@@ -1,10 +1,10 @@
 <div align="center">
 
-# Harry's Cheat Chem
+# Harry's Tools
 
-**Chemistry recipes for Space Station 14 (Starlight), for any beaker you're holding.**
+**Chemistry, Plumbing &amp; Atmospherics guides, calculators, and sandboxes for Space Station 14 (Starlight).**
 
-### [Open the recipe book](https://mmacedok.github.io/ss14-chem-book/)
+### [Open Harry's Tools](https://mmacedok.github.io/ss14-chem-book/)
 
 <a href="https://mmacedok.github.io/ss14-chem-book/"><img src="screenshots/home.png" alt="The list of chemicals, by department" width="900"></a>
 
@@ -12,13 +12,22 @@
 
 ## How to use it
 
+Switch between **Chem** and **Atmos** at the top of the page (all existing Chemistry URLs stay unchanged).
+
+### Chemistry
 1. Pick your beaker, type its size, or choose how much to make. **Ratios** shows every step in parts.
-2. Search what you need: `bicaridine`, `burns`, `grenade`.
+2. Search what you need: `bicaridine`, `burns`, `grenade`, `plasteel`.
 3. Click it and follow the steps in order.
 
 Some chemicals have more than one recipe: switch between them at the top of the page.
 
 **Copy label** gives you a coloured name to paste into the hand labeler.
+
+### Atmospherics
+1. Start in **Build &amp; Learn Atmos**: 12 guided lessons take you from breathable air and your first Distro/Waste line all the way to burn chambers, Frezon, and the Gas Condenser.
+2. Browse **22 gases**, **26 Starlight gas reactions**, and **32 RPD pieces** with plain-English explanations.
+3. Use **Calculators** for Ideal Gas Law (`PV = nRT`), Volumetric vs Molar mixers, and Gas Condenser yield (`0.2137 u/mol`).
+4. Build and share **Community Atmos Builds** right in the sandbox.
 
 ## What's inside
 
@@ -59,7 +68,7 @@ node --test
 After changing `docs/app.js` or `docs/style.css`, run `node stamp.js`.
 
 To look at it locally, run `python -m http.server -d docs` and open http://localhost:8000.
-`docs/build` (the sandbox) and `gen/plumbing` (the builds) come from the plumbing simulator: with its folder, `SS14-Plumbing`, next to this one, `python gen/sandbox.py` and `python gen/plumbing.py` make them again. Do it before `gen/build.py`.
+`docs/build` (plumbing sandbox) and `gen/plumbing` (builds) come from `SS14-Plumbing`, and `docs/atmos` comes from `SS14-Atmos`: with those folders next to this one, run `python gen/sandbox.py`, `python gen/plumbing.py`, and `python gen/atmos.py` before `gen/build.py`.
 `gen/extras.json` (the curiosities) is not generated: check it against the game after big updates.
 
 ## Feedback

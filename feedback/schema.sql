@@ -7,6 +7,7 @@ CREATE INDEX IF NOT EXISTS senders_at ON senders (at);
 
 CREATE TABLE IF NOT EXISTS builds (
     id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL DEFAULT 'plumbing',
     at INTEGER NOT NULL,
     title TEXT NOT NULL,
     author TEXT NOT NULL,
@@ -17,3 +18,4 @@ CREATE TABLE IF NOT EXISTS builds (
     summary TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS builds_at ON builds (at DESC);
+CREATE INDEX IF NOT EXISTS builds_kind_at ON builds (kind, at DESC);
