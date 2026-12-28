@@ -684,6 +684,23 @@ function renderAtmosCalc(data, calc = CALC_START) {
         + box("cond") + `</section></div>`;
 }
 
+/** The first screen: which department to open. */
+function renderHome(data) {
+    const count = (view) => data.entries.filter((e) => e.v === view && e.section !== NOT_POSSIBLE).length;
+    const { gases, reactions, rpd, lessons, icons } = data.atmos;
+    const door = (dept, href, img, name, what, lines) => `<a class="door ${dept}" href="${href}">`
+        + `<img src="${esc(img)}" alt=""><h2>${name}</h2><p>${what}</p>`
+        + `<ul>${lines.map((line) => `<li>${line}</li>`).join("")}</ul><span class="open">Open ${name}</span></a>`;
+    return `<div class="home"><h1>What are you working on?</h1><div class="doors">`
+        + door("chem", "#/auto", data.views[0].img, "Chem", "Medicines, mixes and plumbing.", [
+            "Recipes for any beaker size", `Plumbing for ${count("plumbing")} chemicals`,
+            `${data.lessons.length} plumbing lessons and a sandbox`, `${count("grind")} items to grind or juice`])
+        + door("atmos", "#/atmos/learn", icons.rpd, "Atmos", "Air, pipes and gases.", [
+            `${lessons.length} lessons from zero and a sandbox`, `${gases.length} gases and ${reactions.length} reactions`,
+            `${rpd.length} RPD pieces explained`, "Gas, mixer and condenser calculators"])
+        + `</div></div>`;
+}
+
 /** From a recipe to its plumbing build and back. */
 function otherWay(data, entry) {
     const other = entry.v === "plumbing" ? pageOf(data, entry.k)
@@ -736,7 +753,7 @@ function start() {
         } catch { /* Same. */ }
     };
     const state = {
-        dept: "chem", atmosView: "learn", atmosKind: "", atmosItem: null,
+        dept: "home", atmosView: "learn", atmosKind: "", atmosItem: null,
         calc: { ...CALC_START },
         view: "auto", page: "", variant: "", aim: stored("aim", 0), ratio: stored("ratio", false), search: "", size: stored("size", 60), box: stored("box", ""),
         pins: new Set(stored("pins", [])), folded: new Set(stored("folded", [])),
@@ -827,6 +844,10 @@ function start() {
     }
 
     function drawList() {
+        if (state.dept === "home") {
+            byId("list").innerHTML = renderHome(data);
+            return;
+        }
         if (state.dept === "atmos") {
             byId("list").innerHTML = state.atmosView === "calc" && !state.search.trim() ? renderAtmosCalc(data, state.calc)
                 : state.atmosView === "learn" && !state.search.trim() ? renderAtmosLearn(data, state)
@@ -840,11 +861,12 @@ function start() {
     }
 
     function drawChrome() {
-        const isAtmos = state.dept === "atmos";
+        const isAtmos = state.dept === "atmos", isHome = state.dept === "home";
         document.body.classList.toggle("dept-atmos", isAtmos);
         for (const a of document.querySelectorAll("#depts a")) {
             a.classList.toggle("on", a.dataset.dept === state.dept);
         }
+        for (const id of ["search", "tabs"]) byId(id).hidden = isHome;
         byId("search").placeholder = isAtmos
             ? "Search Atmos: oxygen, frezon, tritium, scrubber, manifold..."
             : "Search: bicaridine, burns, plasteel, grenade...";
@@ -857,7 +879,7 @@ function start() {
         }
         const tab = byId("tabs").querySelector(".on");
         if (tab) byId("tabs").scrollLeft = tab.offsetLeft - (byId("tabs").clientWidth - tab.offsetWidth) / 2;
-        for (const id of ["strip", "aims"]) byId(id).hidden = isAtmos || (state.view === "learn" && !entry); // Nothing to measure there.
+        for (const id of ["strip", "aims"]) byId(id).hidden = isHome || isAtmos || (state.view === "learn" && !entry); // Nothing to measure there.
         const bySize = !state.aim && !state.ratio;
         const same = data.containers.filter((c) => c.size === state.size);
         const chosen = same.find((c) => c.name === state.box) || same[0];
@@ -939,7 +961,7 @@ function start() {
             if (state.atmosItem && matchMedia("(max-width: 1000px)").matches) byId("tabs").scrollIntoView();
             return;
         }
-        state.dept = "chem";
+        state.dept = view ? "chem" : "home";
         state.atmosKind = "";
         state.atmosItem = null;
         if (view === "try") { // #/try/<page>, a short link to a build in the sandbox. Chem Solver uses it.
@@ -1149,4 +1171,4 @@ function start() {
 }
 
 if (typeof document !== "undefined") start();
-else module.exports = { ATMOS_TAB_OF, ATMOS_TABS, atmosAnswers, atmosTabs, CALC_START, blueprintPlan, colouredLabel, feedbackContext, find, findAtmos, fromAtmosCard, fromGrinderCard, grinderPage, pageFor, pageOf, plumbingPage, renderAtmosCalc, renderAtmosLearn, renderAtmosList, renderAtmosPage, renderLearn, sandboxBuild, sandboxLink, renderExtras, renderList, renderPage, sizeIndex };
+else module.exports = { ATMOS_TAB_OF, ATMOS_TABS, atmosAnswers, atmosTabs, CALC_START, blueprintPlan, colouredLabel, feedbackContext, find, findAtmos, fromAtmosCard, fromGrinderCard, grinderPage, pageFor, pageOf, plumbingPage, renderAtmosCalc, renderAtmosLearn, renderAtmosList, renderAtmosPage, renderLearn, sandboxBuild, sandboxLink, renderExtras, renderHome, renderList, renderPage, sizeIndex };

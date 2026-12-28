@@ -94,6 +94,16 @@ test("what cannot be mixed says where to get it", () => {
     }
 });
 
+test("the first screen leads to both departments", () => {
+    const html = site.renderHome(data);
+    check(html, "home");
+    for (const link of ["#/auto", "#/atmos/learn"]) {
+        assert.ok(html.includes(`href="${link}"`), link);
+        assert.ok(read("index.html").includes(`href="${link}" data-dept`), link);
+    }
+    assert.match(html, /Plumbing for 123 chemicals/);
+});
+
 test("every tab lists its entries", () => {
     for (const { v } of data.views.filter((view) => !["extras", "learn"].includes(view.v))) {
         const html = site.renderList(data, state({ view: v }));

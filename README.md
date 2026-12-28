@@ -1,18 +1,18 @@
 <div align="center">
 
-# Harry's Tools
+# Harry's Toolbox
 
 **Chemistry, Plumbing &amp; Atmospherics guides, calculators, and sandboxes for Space Station 14 (Starlight).**
 
-### [Open Harry's Tools](https://mmacedok.github.io/ss14-chem-book/)
+### [Open Harry's Toolbox](https://mmacedok.github.io/ss14-chem-book/)
 
-<a href="https://mmacedok.github.io/ss14-chem-book/"><img src="screenshots/home.png" alt="The list of chemicals, by department" width="900"></a>
+<a href="https://mmacedok.github.io/ss14-chem-book/"><img src="screenshots/toolbox.png" alt="Everything in the toolbox, for Chem and for Atmos" width="900"></a>
 
 </div>
 
 ## How to use it
 
-Switch between **Chem** and **Atmos** at the top of the page (all existing Chemistry URLs stay unchanged).
+Pick **Chem** or **Atmos** on the first screen, and swap any time at the top of the page.
 
 ### Chemistry
 1. Pick your beaker, type its size, or choose how much to make. **Ratios** shows every step in parts.
@@ -43,6 +43,10 @@ Some chemicals have more than one recipe: switch between them at the top of the 
 | <img src="docs/img/objects-power-light_bulb-normal.png" width="24" alt=""> | **Curiosities** | the strange things chemistry can do |
 
 ## Look around
+
+<img src="screenshots/atmos.png" alt="Atmos: gases, reactions, shared builds and the Build & Learn sandbox" width="900">
+
+<img src="screenshots/home.png" alt="The list of chemicals, by department" width="900">
 
 <img src="screenshots/plumbing.png" alt="Plumbing for 123 chemicals, blueprints and the Build & Learn sandbox" width="900">
 
