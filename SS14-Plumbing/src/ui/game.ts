@@ -308,20 +308,19 @@ export class Game {
     this.changed();
   }
 
-  /** Jug to jug: what is in the hand goes into the one on the floor. With nothing in the hand, it is the other way around. */
+  /** Jug to jug: what is in the hand goes into the one on the floor, and never the other way around. */
   private pourVessel(entity: Entity): void {
     const { x, y, def } = entity;
     const theirs = [...entity.solutions.values()][0];
     const { held } = this;
-    const filling = held.solution.volume > 0;
-    const [from, to] = filling ? [held.solution, theirs] : [theirs, held.solution];
-    const before = from.clone();
-    const amount = this.world.transfer(from, to, held.transfer, entity);
+    const before = held.solution.clone();
+    const amount = this.world.transfer(held.solution, theirs, held.transfer, entity);
     if (amount > 0) {
       this.onSound("glug");
-      if (filling) this.tellPoured(entity, before, from);
-      this.say(x, y, loc("comp-solution-transfer-transfer-solution", { amount: units(amount), target: filling ? def.name : held.name }));
-    } else this.say(x, y, from.volume <= 0 ? "Both are empty." : loc("comp-solution-transfer-is-full", { target: filling ? def.name : held.name }));
+      this.tellPoured(entity, before, held.solution);
+      this.say(x, y, loc("comp-solution-transfer-transfer-solution", { amount: units(amount), target: def.name }));
+    } else if (before.volume > 0) this.say(x, y, loc("comp-solution-transfer-is-full", { target: def.name }));
+    else this.say(x, y, `${loc("comp-solution-transfer-is-empty", { target: `${held.name} in your hand` })} Pick this one up to pour from it.`);
     this.mark(entity, true);
   }
 

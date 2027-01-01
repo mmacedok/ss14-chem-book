@@ -221,7 +221,7 @@ function openMenu(aim: Aim, sx: number, sy: number): void {
     verb("Examine", () => examine(e)),
     hasWindow(e) && verb("Open", () => open(e)),
     e.hasLayer && h("div", { className: "row" }, ...LAYER_NAMES.map((name, layer) => layer !== e.nodes[0].layer && verb(name, () => game.changeLayer(e, layer)))),
-    !e.isDuct && !e.isVessel && verb("Turn", () => game.rotate(e, -1)),
+    !e.isDuct && !e.isVessel && !e.def.comps.Transform?.noRot && verb("Turn", () => game.rotate(e, -1)),
     e.isVessel && verb("Pick up", () => game.pickUp(e)),
     e.isVessel && verb("Stir", () => game.mix("Stir", e)),
     e.def.comps.DumpableSolution && game.held.solution.volume > 0 && verb(loc("drain-component-empty-verb-inhand", { object: game.held.name }), () => game.dump(e)),
@@ -528,7 +528,7 @@ function drawInspector(): void {
       h("div", { className: "progress thin" }, ...s.contents.map((q) => h("div", { style: `width:${(q.amount / s.maxVolume) * 100}%;background:${reagents[q.id].color}` }))),
       ...s.contents.map((q) => h("div", { className: "line" }, h("i", { className: "chip", style: `background:${reagents[q.id].color}` }), h("span", { className: "grow" }, reagents[q.id].name), `${units(q.amount)}u`)))),
     h("div", { className: "row" }, hasWindow(entity) && button("Open", () => open(entity)),
-      !entity.isDuct && !entity.isVessel && button("Turn", () => game.rotate(entity, -1)),
+      !entity.isDuct && !entity.isVessel && !entity.def.comps.Transform?.noRot && button("Turn", () => game.rotate(entity, -1)),
       entity.isVessel && button("Pick up", () => game.pickUp(entity))),
   ]);
 }

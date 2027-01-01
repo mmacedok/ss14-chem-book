@@ -4,7 +4,7 @@ import { updateChemicals } from "../engine/reactions.ts";
 import type { Solution } from "../engine/solution.ts";
 
 const WAYS = [["Stir", "Stirring"], ["Shake", "Shaking"], ["Centrifuge", "A centrifuge"], ["Electrolysis", "An electrolysis unit"]] as const;
-const names = (ids: string[]): string => ids.map((id) => reagents[id].name).join(" and ");
+const names = (ids: string[]): string => ids.map((id) => reagents[id].name).join(", ").replace(/, ([^,]*)$/, " and $1");
 const present = (solution: Solution, { reactants, quantized }: Reaction): boolean =>
   reactants.every(({ id, amount }) => solution.amountOf(id) >= (quantized ? amount : 1));
 

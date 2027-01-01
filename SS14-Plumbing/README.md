@@ -4,7 +4,8 @@ A browser sandbox for the chemistry plumbing of Space Station 14's Starlight for
 
 - **Learn:** 19 lessons, from the first duct to the medicine sets people build in a round.
 - **Flow:** plays a build and shows where every chemical goes, what became of it and what is wrong.
-- **Sandbox:** all the machines, the RPLD with its radial menu, containers, plunger, screwdriver, undo and links that carry a whole build. The Builds window has the sets from "Big Fred's complete guide to plumbing", by Waiter.
+- **Sandbox:** everything that the RPLD makes in its radial menu, every other chemistry machine in a menu of its own, containers, plunger, screwdriver, undo and links that carry a whole build. The Builds window has the sets from "Big Fred's complete guide to plumbing", by Waiter.
+- **By hand:** dispensers, ChemMasters, grinders, the hotplate, the centrifuge and the electrolysis unit work with the container you put in them. Jugs and beakers stand on the floor to pour, stir and shake.
 
 ![Following the flow of a build](docs/flow.webp)
 
@@ -26,6 +27,7 @@ npm test
 | `src/data/game.json` | Reagents, reactions, machines and texts, taken from the game by `gen/extract.py` |
 | `src/assets` | Sprites, fonts and sounds, packed by `gen/assets.py` |
 | `test/golden` | 201 layouts recorded in the real server. The engine has to match every one to the cent. |
+| `test/bench.test.ts` | The machines that are worked by hand. No recording of the real game has them: the tests follow its code and data. |
 
 The sandbox is the Build & Learn part of [Harry's Cheat Chem](https://mmacedok.github.io/ss14-chem-book/#/learn). Links open it at a lesson (`#l=loop`) or with a build (`#b=...`).
 

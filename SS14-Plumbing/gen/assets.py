@@ -66,7 +66,6 @@ SPRITES: dict[str, tuple[str, tuple[str, ...]]] = {
     "Objects/Consumable/Drinks/shaker.rsi": ("shaker", ("icon",)),
     "Objects/Specific/Chemistry/pills_canister.rsi": ("canister", ("pill_canister",)),
     "_Starlight/Objects/Specific/Chemistry/patch_pack.rsi": ("patches", ("icon",)),
-    "Objects/Misc/utensils.rsi": ("utensils", ("spoon",)),
     "Objects/Misc/module.rsi": ("board", ("medical",)),
 }
 # Sprites drawn bigger than a tile: where the 32 pixels that hold all of their art start. The page draws them back in place.

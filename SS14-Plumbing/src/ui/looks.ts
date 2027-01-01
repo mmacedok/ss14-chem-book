@@ -135,7 +135,7 @@ export function layersOf(entity: Entity, powered: boolean): Layer[] {
   }
   if (entity.heater !== undefined) {
     if (entity.running) layers.push({ ...body, sprite: "hotplate/on" });
-    if (inside) layers.push(...vessel(inside.kind, inside.solution, -4));
+    if (inside) layers.push(...vessel(inside.kind, inside.solution, -9));
   }
   if (entity.condenser) {
     const tank = entity.solution("tank");

@@ -148,7 +148,7 @@ kbd { font: inherit; }
 .slot-box { display: flex; flex-direction: column; gap: 6px; padding: 6px; background: var(--surface); }
 .slot-box .list { background: var(--dark); max-height: 130px; }
 .slot-box .stack { gap: 0; }
-.stock-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 2px; align-content: start; }
+.stock-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; align-content: start; }
 .stock-grid .stock { min-height: 30px; }
 .stock-grid .chip { display: inline-block; vertical-align: -1px; }
 .kinds.three { grid-template-columns: repeat(3, 1fr); }
@@ -244,6 +244,7 @@ dd { margin: 0; }
   .window > header { cursor: default; }
   .pills { grid-template-columns: repeat(5, 1fr); }
   .dispenser { grid-template-columns: 1fr; }
+  .stock-grid { grid-template-columns: repeat(2, 1fr); }
 }
 @media (max-height: 480px) {
   .side { display: flex; left: 0; top: 50px; width: 330px; max-height: calc(100% - 170px); overflow-y: auto; pointer-events: auto; }

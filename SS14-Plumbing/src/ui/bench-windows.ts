@@ -30,19 +30,19 @@ export const vesselPicture = (kind: VesselKind, solution: Solution, size: number
 interface Part { root: HTMLElement; update: () => void }
 
 /** The container in a machine: its picture, what is in it, and the buttons that move it. */
-function slotBox(game: Game, entity: Entity, name: string, extra?: () => HTMLElement[]): Part {
+function slotBox(game: Game, entity: Entity, name: string, listed = true): Part {
   const root = h("div", { className: "slot-box" });
   const slot = entity.slots.get(name)!;
   const update = () => {
     const { vessel } = slot;
     const fits = accepts(slot, game.container);
-    const key = JSON.stringify([vessel?.kind.id, vessel?.solution.contents, vessel?.solution.temperature.toFixed(1), game.container.id, game.held.solution.volume > 0, extra?.().length]);
+    const key = JSON.stringify([vessel?.kind.id, vessel?.solution.contents, vessel?.solution.temperature.toFixed(1), game.container.id, game.held.solution.volume > 0]);
     refresh(root, key, () => vessel ? [
       row(vesselPicture(vessel.kind, vessel.solution, 64), h("div", { className: "stack tight grow" }, h("b", {}, vessel.kind.name),
         h("span", { className: "muted" }, `${fill(vessel.solution)}${vessel.solution.volume ? ` at ${vessel.solution.temperature.toFixed(1)} K` : ""}`))),
-      h("div", { className: "list" }, ...(vessel.solution.contents.length ? contentsOf(vessel.solution) : [h("div", { className: "muted" }, "Empty")])),
+      listed && h("div", { className: "list" }, ...(vessel.solution.contents.length ? contentsOf(vessel.solution) : [h("div", { className: "muted" }, "Empty")])),
       row(button(loc("chem-master-window-eject-button"), () => { game.ejectHeld(entity, name); update(); }),
-        button(loc("reagent-dispenser-window-clear-button"), () => { vessel.solution.clear(); game.worked(entity, null); update(); }), ...(extra?.() ?? [])),
+        button(loc("reagent-dispenser-window-clear-button"), () => { vessel.solution.clear(); game.worked(entity, null); update(); })),
     ] : [
       h("div", { className: "muted" }, loc("reagent-dispenser-window-no-container-loaded-text")),
       fits && button(`Put in the ${game.held.name} you hold`, () => { game.insertHeld(entity, name); update(); }),
@@ -127,7 +127,7 @@ export function masterWindow(game: Game, entity: Entity): Content {
   const amounts = amountButtons(MASTER_AMOUNTS, () => master.amount, (n) => { master.amount = n; }, true);
   const mode = h("div", { className: "group" });
   const source = h("div", { className: "group" });
-  const beaker = slotBox(game, entity, "beakerSlot");
+  const beaker = slotBox(game, entity, "beakerSlot", false);
   const valve = valveButton(game, entity, "chem-master");
   const inBeaker = h("div", { className: "list" });
   const inBuffer = h("div", { className: "list tall" });
@@ -197,7 +197,7 @@ export function masterWindow(game: Game, entity: Entity): Content {
 /** A box that finds things to grind by their name or by what they give. */
 function itemPicker(take: (id: string, count: number) => void, label: string, useful: (id: string) => boolean): HTMLElement {
   const list = h("div", { className: "list tall" });
-  const search = h("input", { type: "text", className: "grow", placeholder: "Banana, steel, welding fuel…", ariaLabel: "Find something to grind", oninput: () => draw() });
+  const search = h("input", { type: "text", className: "wide", placeholder: "Banana, steel, welding fuel…", ariaLabel: "Find something to grind", oninput: () => draw() });
   const count = h("input", { type: "text", className: "short", value: "1", inputMode: "numeric", ariaLabel: "How many" });
   const gives = (reagent: [string, number][]) => reagent.map(([id, n]) => `${nameOf(id)} ${n}u`).join(", ");
   const draw = () => {
