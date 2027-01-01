@@ -1,0 +1,18 @@
+{
+  "name": "ss14-plumbing",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "data": "python gen/extract.py",
+    "test": "node --test \"test/*.test.ts\"",
+    "check": "tsc --noEmit",
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build && node gen/lessons.ts dist/lessons.json"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}
