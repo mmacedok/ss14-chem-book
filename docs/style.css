@@ -1,6 +1,13 @@
-@font-face { font-family: Boxfont; src: url("fonts/boxfont.ttf"); font-display: swap; }
-@font-face { font-family: "Noto Game"; src: url("fonts/NotoSans-Regular.ttf"); font-display: swap; }
-@font-face { font-family: "Noto Game"; src: url("fonts/NotoSans-Bold.ttf"); font-weight: bold; font-display: swap; }
+/* Written by gen/fonts.py. The -more files hold the other alphabets, and load only on a page that has such a letter. */
+@font-face { font-family: "Boxfont"; font-weight: normal; font-display: swap; src: url("fonts/boxfont-more.woff2") format("woff2");
+    unicode-range: U+391-3B2, U+3B4-451; }
+@font-face { font-family: "Boxfont"; font-weight: normal; font-display: swap; src: url("fonts/boxfont.woff2") format("woff2"); }
+@font-face { font-family: "Noto Game"; font-weight: normal; font-display: swap; src: url("fonts/NotoSans-Regular-more.woff2") format("woff2");
+    unicode-range: U+180-3B2, U+3B4-527, U+901-97F, U+1D00-200F, U+202A-202F, U+203C-206F, U+20A0-20AB, U+20AD-2117, U+2126-2184, U+21A8, U+2202-2211, U+2215-222B, U+2261, U+2302-2321, U+2500-25B2, U+25BA-25BC, U+25C4-25E6, U+263A-266F, U+2C60-2C77, U+2E17, U+A717-A721, U+A788-A78C, U+FB01-FB04, U+FE20-FE23, U+FEFF, U+FFFC; }
+@font-face { font-family: "Noto Game"; font-weight: normal; font-display: swap; src: url("fonts/NotoSans-Regular.woff2") format("woff2"); }
+@font-face { font-family: "Noto Game"; font-weight: bold; font-display: swap; src: url("fonts/NotoSans-Bold-more.woff2") format("woff2");
+    unicode-range: U+180-3B2, U+3B4-527, U+901-97F, U+1D00-200F, U+202A-202F, U+203C-206F, U+20A0-20AB, U+20AD-2117, U+2126-2184, U+21A8, U+2202-2211, U+2215-222B, U+2261, U+2302-2321, U+2500-25B2, U+25BA-25BC, U+25C4-25E6, U+263A-266F, U+2C60-2C77, U+2E17, U+A717-A721, U+A788-A78C, U+FB01-FB04, U+FE20-FE23, U+FEFF, U+FFFC; }
+@font-face { font-family: "Noto Game"; font-weight: bold; font-display: swap; src: url("fonts/NotoSans-Bold.woff2") format("woff2"); }
 
 :root { --bg: #16161a; --panel: #1f1f25; --card: #2b2b33; --line: #42424d; --text: #f0f0f3; --dim: #a9a9b6;
     --gold: #e3bb6b; --atmos: #48b8d8; --botany: #539c00; --good: #74d680; --warn: #f5b84e; --bad: #ff7b7b; color-scheme: dark; }
@@ -152,6 +159,18 @@ main { display: flex; gap: 12px; align-items: flex-start; }
     color: var(--text); font-weight: bold; text-align: center; text-decoration: none; }
 .other:hover { background: var(--line); }
 .mix { display: flex; gap: 2px; height: 14px; border-radius: 5px; overflow: hidden; }
+/* The centrifuge at work, from the game's sprites: 32px squares, three times as large, or twice on a phone. */
+.spin { --s: 96px; display: flex; align-items: center; justify-content: center; gap: 14px; padding: 4px 0; background: var(--card); border-radius: 10px; }
+.spin .arrow { color: var(--dim); font-size: 22px; }
+.vial, .centrifuge { flex: none; width: var(--s); height: var(--s); image-rendering: pixelated; background-size: var(--s); }
+.vial { position: relative; background-image: url("img/vial-icon_open.png"); }
+.vial .liquid { position: absolute; inset: 0; background: var(--ink) var(--fill) 0 0 / var(--s); background-blend-mode: multiply;
+    mask: var(--fill) 0 0 / var(--s); image-rendering: pixelated; }
+.centrifuge { background: url("img/centrifuge-base-spinning.png") 0 0 / calc(3 * var(--s)) var(--s); animation: spin 0.3s steps(3) infinite; }
+@keyframes spin { to { background-position-x: calc(-3 * var(--s)); } }
+@media (max-width: 480px) { .spin { --s: 64px; } }
+@media (prefers-reduced-motion: reduce) { .centrifuge { animation: none; } }
+
 .labeler { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .labeler .head { margin-right: auto; }
 .labeler input { width: 100%; background: var(--card); border: 2px solid transparent; border-radius: 8px;

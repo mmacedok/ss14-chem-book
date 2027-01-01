@@ -5,26 +5,22 @@ const LABEL_LIMIT = 50; // The hand labeler refuses a longer paste.
 const INBOX = "https://cheat-chem-feedback.pages.dev/messages";
 const BUILDS = "https://cheat-chem-feedback.pages.dev/builds";
 const NOT_POSSIBLE = "Not possible with plumbing"; // The section of what no plumbing machine can make.
-const AIMS = [30, 60, 120, 240]; // The amounts chemists usually make.
 
 const esc = (words) => String(words).replace(/[&<>"]/g,
     (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
 const sizeIndex = (data, size) => Math.max(0, Math.min(data.sizes.length - 1, Math.floor(size / 5) - 1));
 
-/** The size to show: the container's, or the one that makes the closest to the amount asked for. */
-function shownIndex(data, state, yields) {
-    if (!state.aim) return sizeIndex(data, state.size);
-    const off = (i) => Math.abs(yields[i] - state.aim);
-    return yields.reduce((best, _, i) => (off(i) < off(best) ? i : best), 0);
-}
+/** What to show from a list with one thing for each container size and another for each amount to make. Those make the
+ *  amount or more, never less. */
+const shownAt = (data, state, bySize, byAim) => (state.aim ? byAim[Math.max(0, data.aims.indexOf(state.aim))]
+    : bySize[sizeIndex(data, state.size)]);
 
-const pageFor = (data, state, file) => (state.ratio ? file.ratio
-    : file.pages[file.at[shownIndex(data, state, file.yields)]]);
+const pageFor = (data, state, file) => (state.ratio ? file.ratio : file.pages[shownAt(data, state, file.at, file.aims)]);
 
 /** What a report says about where the reader was. */
 function feedbackContext(data, state, entry) {
-    const amount = state.ratio ? "ratios" : state.aim ? `make ${state.aim}u` : `${state.size}u container`;
+    const amount = state.ratio ? "ratios" : state.aim ? `make at least ${state.aim}u` : `${state.size}u container`;
     if (state.dept === "atmos") {
         const tab = ATMOS_TABS.find(([id]) => id === state.atmosView);
         return `Atmos: ${state.atmosItem ? state.atmosItem.name : tab[1]}\n`
@@ -92,7 +88,7 @@ function banner(data, title, count, open) {
 function tile(data, state, e) {
     let side = "", small = false;
     if (e.yields && !state.ratio) {
-        const made = e.yields[shownIndex(data, state, e.yields)];
+        const made = shownAt(data, state, e.yields, e.aims);
         side = made ? made + "u" : "too small";
         small = !made;
     } else if (e.v === "grind" && e.yield) {
@@ -100,7 +96,7 @@ function tile(data, state, e) {
     }
     const on = state.page === e.v + "/" + e.id ? " on" : "";
     return `<a class="tile${on}${small ? " small" : ""}" style="--c:${e.ink}" href="#/${e.v}/${e.id}" `
-        + `title="${esc(e.desc || e.under)}"><span class="icon"><img src="${e.img}" alt=""></span>`
+        + `title="${esc(e.desc || e.under)}"><span class="icon"><img src="${e.img}" alt="" loading="lazy"></span>`
         + `<span class="words"><b>${esc(e.name)}</b><small>${esc(e.under)}</small></span>`
         + `<span class="side">${side}</span></a>`;
 }
@@ -173,6 +169,13 @@ function stepCard(data, state, entry, step, number) {
 
 function renderBlock(data, state, entry, block) {
     if (block.build) return buildCard(data, block);
+    if (block.spin) return spinPicture(block.spin);
+    if (block.vials) return vialsCard(data, block);
+    if (block.drops) {
+        const { name, href, img, count } = block.drops;
+        return `<div class="card"><div class="head">Drops</div><div class="row" style="--c:var(--gold)"><img src="${img}" alt="">`
+            + `<a class="name" href="${href}">${esc(name)}</a><span class="qty">${count}</span></div></div>`;
+    }
     if (block.sandbox) return '<button class="main" data-sandbox>Try it in the sandbox</button>';
     if ("pick" in block) return pickCard(data, block.pick);
     if (block.list) {
@@ -383,6 +386,84 @@ function grinderPage(data, state, entry) {
     const sub = totals.length === 1 ? `${totals[0][0]} — ${totals[0][1]} each`
         : totals.map(([label, qty]) => `${label} ${qty}`).join(" · ");
     return { sub, blocks };
+}
+
+/** What goes in a vial, the centrifuge, and what comes out. With an amount to make, how many vials each result takes. */
+function spinPage(data, state, entry) {
+    const recipe = data.centrifuge[entry.k];
+    const parts = (list) => list.map(([r, a]) => [r, `${a} part${a === 1 ? "" : "s"}`]);
+    const blocks = [], catalysts = recipe.with || [];
+    if (recipe.bang) blocks.push({ note: "It explodes when the spin ends. Stand clear, and keep it out of a busy lab.", k: "alert" });
+    if (state.ratio) {
+        blocks.push({ card: "Put in", rows: [...parts(recipe.need), ...catalysts.map((r) => [r, "a little"])],
+            under: [...recipe.need.map(() => ""), ...catalysts.map(() => "It only has to be there, and it stays in the vial.")] },
+        { card: "Comes out", rows: parts(recipe.products) });
+        return { sub: "in parts, for any amount", blocks };
+    }
+    const holds = !state.aim && state.size < 30 ? 15 : 30; // A mini vial only when that is the size picked.
+    const vial = recipe.vials[holds], inside = vial.in.filter(([r]) => !catalysts.includes(r));
+    const out = vial.out.reduce((sum, [, a]) => sum + a, 0), kept = vial.left.reduce((sum, [, a]) => sum + a, 0);
+    const spills = Math.max(0, out + kept - holds), share = (out + kept - spills) / (out + kept);
+    blocks.push({ spin: { into: mixOf(data, vial.in), out: mixOf(data, [...vial.out, ...vial.left]),
+        full: vial.in.reduce((sum, [, a]) => sum + a, 0) / holds, after: Math.min(1, (out + kept) / holds) } });
+    blocks.push({ card: holds === 15 ? "Put in a mini vial" : "Put in a vial", rows: vial.in.map(([r, a]) => [r, units(a)]),
+        under: vial.in.map(([r]) => (catalysts.includes(r) ? "It only has to be there, and it stays in the vial." : "")) });
+    blocks.push({ card: "Comes out", rows: vial.out.map(([r, a]) => [r, units(a * share)]) });
+    if (recipe.drops) {
+        const [name, href, img] = recipe.drops, times = Math.floor(vial.times + 1e-9);
+        if (times) blocks.push({ drops: { name, href, img, count: times } });
+    }
+    if (spills > 0.005) blocks.push({ note: `It makes ${units(out + kept)}, more than the vial holds: ${units(spills)} of it ends up on the floor.`, k: "warn" });
+    if (state.aim) {
+        blocks.push({ vials: vial.out.map(([r, a]) => {
+            const count = Math.ceil(state.aim / (a * share) - 1e-9);
+            return [r, count, units(count * a * share), inside.map(([k, u]) => `${units(count * u)} of ${data.reagents[k][0]}`).join(" and ")];
+        }), aim: state.aim });
+    }
+    blocks.push({ note: "The tabletop centrifuge takes one vial or mini vial at a time and spins for 10 seconds. Beakers and jugs don't fit. "
+        + "No centrifuge? The paper one you make by hand holds 30u and does the same.", k: "dim" });
+    return { sub: `${holds === 15 ? "one mini vial" : "one vial"}, ${units(inside.reduce((sum, [, a]) => sum + a, 0))} in`, blocks };
+}
+
+/** The colour of a mix, the way the game blends it: by how much there is of each. */
+function mixOf(data, list) {
+    const total = list.reduce((sum, [, a]) => sum + a, 0);
+    const channel = (i) => Math.round(list.reduce((sum, [r, a]) => sum + parseInt(data.reagents[r][2].match(/beaker-(\w{6})/)[1].slice(i, i + 2), 16) * a, 0) / total);
+    return `#${[0, 2, 4].map((i) => channel(i).toString(16).padStart(2, "0")).join("")}`;
+}
+
+/** The vial before, the machine at work and the vial after, in the game's own sprites. */
+const spinPicture = ({ into, out, full, after }) => {
+    const glass = (colour, share, words) => `<span class="vial" role="img" aria-label="${words}"><i class="liquid" `
+        + `style="--ink:${colour};--fill:url(img/vial-fill-${Math.max(1, Math.round(share * 6))}.png)"></i></span>`;
+    return `<div class="spin">${glass(into, full, "The vial before")}<span class="arrow">→</span>`
+        + `<span class="centrifuge" role="img" aria-label="The centrifuge, spinning"></span><span class="arrow">→</span>`
+        + `${glass(out, after, "The vial after")}</div>`;
+};
+
+/** How many vials make the amount asked for, for each thing that comes out. */
+const vialsCard = (data, { vials, aim }) => `<div class="card"><div class="head">For at least ${aim}u</div>`
+    + vials.map(([r, count, made, from]) => reagentRow(data, null, [r, counted(count, "vial")], `${made} from ${from}`)).join("") + "</div>";
+
+/** What the centrifuge has to do with a chemical: what it comes out of, and what it turns into. */
+function fromCentrifugeCard(data, entry) {
+    const from = [], into = [];
+    for (const e of data.entries) {
+        if (e.v !== "spin") continue;
+        const { in: inside, out } = data.centrifuge[e.k].vials[30];
+        const made = out.find(([r]) => r === entry.k);
+        if (made) from.push([e, made[1]]);
+        else if (inside.some(([r]) => r === entry.k) && !(data.centrifuge[e.k].with || []).includes(entry.k)) into.push(e);
+    }
+    if (!from.length && !into.length) return "";
+    from.sort((a, b) => b[1] - a[1] || a[0].name.localeCompare(b[0].name));
+    const row = (e, words, amount) => `<div class="row" style="--c:${e.ink}"><img src="${e.img}" alt="">`
+        + `<a class="name" href="#/spin/${e.id}">${esc(words)}</a><span class="qty">${amount}</span></div>`;
+    const shown = from.slice(0, 6), rest = from.length - shown.length;
+    return `<div class="card"><div class="head">In the centrifuge</div>`
+        + (into.length ? `<div class="group">Spin it to get</div>${into.map((e) => row(e, e.under, "")).join("")}` : "")
+        + (from.length ? `<div class="group">Comes out of a vial of</div>${shown.map(([e, a]) => row(e, e.name, units(a))).join("")}` : "")
+        + (rest ? `<div class="dim">And ${rest} more: search for it in Centrifuge</div>` : "") + `</div>`;
 }
 
 /** Items that can be ground or juiced to obtain a chemical. */
@@ -715,8 +796,9 @@ function renderPage(data, state, entry, page) {
     const label = state.labels[entry.v + ":" + entry.k] || entry.label || "";
     const first = (entry.doses ? doseCard(entry) : entry.good ? note("head", entry.good) : "")
         + (entry.od ? note("warn", `Overdose from ${entry.od}u in the body`) : "");
-    const hideLabel = entry.v === "blueprint" || entry.v === "grind";
+    const hideLabel = ["blueprint", "grind", "spin"].includes(entry.v);
     const fromGrinder = entry.v === "auto" || entry.v === "book" ? fromGrinderCard(data, entry) : "";
+    const fromCentrifuge = entry.v === "auto" || entry.v === "book" ? fromCentrifugeCard(data, entry) : "";
     const fromAtmos = entry.v === "auto" || entry.v === "book" ? fromAtmosCard(data, entry) : "";
     return `<div class="title" style="--c:${entry.ink}"><img src="${entry.img}" alt="">`
         + `<div><h1>${esc(entry.name)}</h1><div class="head">${page.sub}</div></div>`
@@ -727,6 +809,7 @@ function renderPage(data, state, entry, page) {
             + `${esc(v.name)}</a>`).join("")}</div>` : "")
         + `<div class="blocks">${first}${page.blocks.map((b) => renderBlock(data, state, entry, b)).join("")}`
         + fromGrinder
+        + fromCentrifuge
         + fromAtmos
         + otherWay(data, entry)
         + (entry.desc ? note("dim", entry.desc) : "") + "</div>"
@@ -888,8 +971,8 @@ function start() {
             return `<button class="${bySize && c === chosen ? "on" : ""}" data-size="${c.size}" data-box="${c.name}" `
                 + `title="${name}, ${c.size}u"><img src="${c.img}" alt="">${c.size}u<small>${name}</small></button>`;
         }).join("");
-        byId("aims").innerHTML = `<span class="dim">Or make about</span>`
-            + AIMS.map((aim) => `<button data-aim="${aim}" class="${state.aim === aim ? "on" : ""}">${aim}u</button>`)
+        byId("aims").innerHTML = `<span class="dim">Or make at least</span>`
+            + data.aims.map((aim) => `<button data-aim="${aim}" class="${state.aim === aim ? "on" : ""}">${aim}u</button>`)
                 .join("") + `<button data-ratio class="${state.ratio ? "on" : ""}" `
             + `title="Each step in parts, for any amount">Ratios</button>`;
         if (document.activeElement !== byId("amount")) byId("amount").value = state.size;
@@ -919,6 +1002,7 @@ function start() {
         };
         if (wanted.v === "plumbing" || wanted.v === "blueprint") return show(plumbingPage(data, state, wanted));
         if (wanted.v === "grind") return show(grinderPage(data, state, wanted));
+        if (wanted.v === "spin") return show(spinPage(data, state, wanted));
         const path = `data/pages/${wanted.v}-${wanted.id}${state.variant && "." + state.variant}.json`;
         try {
             if (!files.has(path)) {
@@ -1161,8 +1245,8 @@ function start() {
 
     window.addEventListener("hashchange", route);
 
-    Promise.all(["index", "plumbing", "grinder", "atmos"].map((file) => fetch(`data/${file}.json`, { cache: "no-cache" }).then((reply) => reply.json()))).then(([index, builds, grinder, atmos]) => {
-        data = { ...index, builds, grinder, atmos };
+    Promise.all(["index", "plumbing", "grinder", "centrifuge", "atmos"].map((file) => fetch(`data/${file}.json`, { cache: "no-cache" }).then((reply) => reply.json()))).then(([index, builds, grinder, centrifuge, atmos]) => {
+        data = { ...index, builds, grinder, centrifuge, atmos };
         byId("version").textContent = `Starlight game files of ${data.version.date} (${data.version.commit})`;
         route();
     }).catch(() => {
@@ -1171,4 +1255,4 @@ function start() {
 }
 
 if (typeof document !== "undefined") start();
-else module.exports = { ATMOS_TAB_OF, ATMOS_TABS, atmosAnswers, atmosTabs, CALC_START, blueprintPlan, colouredLabel, feedbackContext, find, findAtmos, fromAtmosCard, fromGrinderCard, grinderPage, pageFor, pageOf, plumbingPage, renderAtmosCalc, renderAtmosLearn, renderAtmosList, renderAtmosPage, renderLearn, sandboxBuild, sandboxLink, renderExtras, renderHome, renderList, renderPage, sizeIndex };
+else module.exports = { ATMOS_TAB_OF, ATMOS_TABS, atmosAnswers, atmosTabs, CALC_START, blueprintPlan, colouredLabel, feedbackContext, find, findAtmos, fromAtmosCard, fromCentrifugeCard, fromGrinderCard, grinderPage, pageFor, pageOf, plumbingPage, renderAtmosCalc, renderAtmosLearn, renderAtmosList, renderAtmosPage, renderLearn, sandboxBuild, sandboxLink, renderExtras, renderHome, renderList, renderPage, sizeIndex, spinPage };

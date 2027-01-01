@@ -15,7 +15,7 @@
 Pick **Chem** or **Atmos** on the first screen, and swap any time at the top of the page.
 
 ### Chemistry
-1. Pick your beaker, type its size, or choose how much to make. **Ratios** shows every step in parts.
+1. Pick your beaker, type its size, or choose the least you want to make: 30u, 60u, 120u or 240u. **Ratios** shows every step in parts.
 2. Search what you need: `bicaridine`, `burns`, `grenade`, `plasteel`.
 3. Click it and follow the steps in order.
 
@@ -40,6 +40,7 @@ Some chemicals have more than one recipe: switch between them at the top of the 
 | <img src="docs/img/objects-weapons-grenades-grenade-icon.png" width="24" alt=""> | **Mixes** | 15 medical mixes and grenades |
 | <img src="docs/img/objects-materials-sheets-other-plastic.png" width="24" alt=""> | **Items** | 51 plastic, gold bars, soap, foam, smoke and more |
 | <img src="docs/img/structures-machines-grinder-grinder_beaker_attached.png" width="24" alt=""> | **Grinder** | 275 items you can grind or juice, with two-way search by item or reagent |
+| <img src="docs/img/structures-machines-medical-centrifuge-base.png" width="24" alt=""> | **Centrifuge** | all 23 recipes that need spinning, with what a full vial gives |
 | <img src="docs/img/objects-power-light_bulb-normal.png" width="24" alt=""> | **Curiosities** | the strange things chemistry can do |
 
 ## Look around
@@ -73,6 +74,7 @@ After changing `docs/app.js` or `docs/style.css`, run `node stamp.js`.
 
 To look at it locally, run `python -m http.server -d docs` and open http://localhost:8000.
 `docs/build` (plumbing sandbox) and `gen/plumbing` (builds) come from `SS14-Plumbing`, and `docs/atmos` comes from `SS14-Atmos`: with those folders next to this one, run `python gen/sandbox.py`, `python gen/plumbing.py`, and `python gen/atmos.py` before `gen/build.py`.
+After new pages or signs, run `python gen/fonts.py` (it needs `pip install fonttools brotli`): it cuts the fonts in `gen/fonts` down to the letters the site uses.
 `gen/extras.json` (the curiosities) is not generated: check it against the game after big updates.
 
 ## Feedback
