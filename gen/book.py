@@ -52,9 +52,17 @@ SOURCES = {
 FOUND = {
     "Amatoxin": "grow fly amanita (seeds in the exotic seeds crate, sometimes the botanist's locker) and grind it",
     "AmmoniaBlood": "draw it from a vox with a syringe",
-    "AvaliBlood": "draw it from an avali or a resomi with a syringe",
+    "Allicin": "grind garlic or onions (seeds in botany's MegaSeed)",
+    "AvaliBlood": "draw it from an avali with a syringe",
     "Bananadine": "bake a banana peel in the microwave and grind it",
     "BloodChangeling": "draw it from a changeling with a syringe",
+    "CopperBlood": "draw it from an arachnid, a spider or a crab with a syringe",
+    "CycloriteBlood": "draw it from a cyclorite with a syringe",
+    "InsectBlood": "draw it from a moth person, a mothroach or a cockroach with a syringe",
+    "ResomiBlood": "draw it from a resomi with a syringe",
+    "SulfurBlood": "draw it from a neo-vulpkanin with a syringe",
+    "Vitamin": "grind tea leaves, carrots, cherries or most other produce",
+    "XenoBlood": "draw it from a Xen'Kara with a syringe",
     "BlueFoamCauser": "put 5u of water in a blue slime extract from xenobiology",
     "OrangeSmokeCauser": "put 5u of water in an orange slime extract from xenobiology",
     "Butter": "grind butter from the kitchen's ChefVend",
@@ -303,8 +311,25 @@ def ratios(solver: Solver, target: str, reaction: dict) -> list[dict]:
     return steps
 
 
-def guide(solver: Solver, parts: list[tuple[str, int]], capacity: int, reaction: dict | None = None) -> dict:
-    """Steps to make `parts` (ratios) as large as a container of `capacity` allows.
+def at_least(solver: Solver, target: str, amount: int, capacity: int, reaction: dict | None = None) -> tuple[dict, int] | None:
+    """Like guide(), for the smallest batch that makes `amount` or more: (guide, times to make it).
+
+    More than once only where a container of `capacity` cannot hold one of the steps.
+    """
+    for times in range(1, 100):
+        each = -(-amount // times)
+        for most in range(each, each * 2 + 1):
+            made = guide(solver, [(target, 1)], capacity, reaction, most)
+            if made["size"] >= each:
+                return made, times
+            if most > each and made["size"] <= 0:
+                break
+    return None
+
+
+def guide(solver: Solver, parts: list[tuple[str, int]], capacity: int, reaction: dict | None = None,
+          most: int | None = None) -> dict:
+    """Steps to make `parts` (ratios) as large as a container of `capacity` allows, and no more than `most`.
 
     `reaction` makes a single part another way than the cheapest.
     Returns {"size": total of the parts, "raw": [(reagent, amount)], "steps": [...], "parts": [...]}.
@@ -319,7 +344,7 @@ def guide(solver: Solver, parts: list[tuple[str, int]], capacity: int, reaction:
     unit = _amounts(order, chosen, [(n, Fraction(a, whole)) for n, a in parts])
 
     # Each beaker must hold what goes in, what comes out (some reactions grow) and its catalysts.
-    limit = Fraction(capacity)
+    limit = Fraction(capacity if most is None else min(most, capacity))
     for n, r in chosen.items():
         if r and unit[n]:
             per_unit = max(sum(r["need"].values()), sum(r["products"].values())) * unit[n] / r["products"][n]
@@ -329,10 +354,11 @@ def guide(solver: Solver, parts: list[tuple[str, int]], capacity: int, reaction:
             "parts": [(n, size * a / whole) for n, a in parts]}
 
 
-def craft(solver: Solver, reaction: str, capacity: int) -> dict | None:
+def craft(solver: Solver, reaction: str, capacity: int, least: int = 0) -> dict | None:
     """Like guide(), for a reaction that does something in the world: the last step is the reaction itself.
 
     Whole batches of it only, since the game leaves a part batch alone. None if one does not fit.
+    With `least`, the fewest batches that mix that much or more.
     """
     r = next(x for x in solver.reactions if x["id"] == reaction)
     order, chosen, seen = [], {}, set()
@@ -364,7 +390,9 @@ def craft(solver: Solver, reaction: str, capacity: int) -> dict | None:
         return all(max(sum(c["need"].values()), sum(c["products"].values())) * total[n] / c["products"][n]
                    + sum(c["catalysts"].values()) <= capacity for n, c in chosen.items() if c)
 
-    for times in range(math.floor(capacity / sum(a for _, a in final(1))), 0, -1):
+    used, kept = sum(r["need"].values()), sum(r["catalysts"].values())
+    fewest = max(1, math.ceil((least - kept) / used))
+    for times in (fewest,) if least else range(math.floor(capacity / (used + kept)), 0, -1):
         total = amounts(times)
         if fits(total):
             break
