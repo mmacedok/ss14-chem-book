@@ -26,7 +26,7 @@ body.dept-tide { --bg: #15120f; --panel: #1d1915; --card: #2a231b; --line: #5444
 .scrap:nth-child(even)::before { left: 12%; rotate: 4deg; }
 .scrap:hover, .scrap.on { background-color: #dcb47e; outline: 3px solid #ffd34d; }
 .scrap img { width: 48px; height: 48px; flex: none; }
-.scrap span, .shelf span, .raid span { min-width: 0; }
+.scrap span, .shelf span, .raid span { flex: 1; min-width: 0; }
 .scrap b { display: block; font: 19px/1.15 Boxfont, sans-serif; }
 .scrap strong { display: block; color: var(--red); }
 .scrap small { display: block; font-size: 13px; }

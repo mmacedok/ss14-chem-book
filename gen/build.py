@@ -22,6 +22,7 @@ import book
 import centrifuge
 import grinder
 import items
+import lab
 import plumbing
 import tide
 from chem import RESOURCES, load_containers, load_game_bundle, presses
@@ -43,6 +44,8 @@ VIEWS = (("auto", "Dispenser only", "Objects/Specific/Chemistry/beaker.rsi/beake
          ("made", "Items", "Objects/Materials/Sheets/other.rsi/plastic.png"),
          ("grind", "Grinder", "Structures/Machines/grinder.rsi/grinder_beaker_attached.png"),
          ("spin", "Centrifuge", "Structures/Machines/Medical/centrifuge.rsi/base.png"),
+         ("hand", "Jug mixing", "Objects/Specific/Chemistry/jug.rsi/icon_empty.png"),
+         ("machine", "Machines", "Structures/Machines/mixer.rsi/mixer_empty.png"),
          ("extras", "Curiosities", "Objects/Power/light_bulb.rsi/normal.png"))
 
 _JOB = "Interface/Misc/job_icons.rsi/"
@@ -78,6 +81,15 @@ STYLES |= {
     centrifuge.BLOOD: ("#e05656", _JOB + "MedicalDoctor.png", ["Objects/Specific/Medical/medical.rsi/bloodpack.png", _SPUN]),
     centrifuge.FOOD: ("#e0a93f", _JOB + "Chef.png", ["Objects/Specific/Hydroponics/banana.rsi/produce.png", _SPUN]),
     centrifuge.FUEL: ("#fa7500", _JOB + "Chemist.png", ["Objects/Specific/Chemistry/jug.rsi/icon_empty.png", _SPUN]),
+}
+_PLUMBER = "_Starlight/Structures/Piping/Plumbing/plumbers.rsi/"
+STYLES |= {
+    lab.BY_HAND: ("#e0b04f", _JOB + "Chemist.png", ["Structures/Machines/mixer.rsi/mixer_empty.png"]),
+    lab.HEAT: ("#f08a5d", _JOB + "Chemist.png", ["Structures/Machines/hotplate.rsi/icon.png", _SPUN]),
+    lab.MAKE: ("#6fb1ff", _JOB + "StationEngineer.png", [_PLUMBER + "reaction_chamber.png", _PLUMBER + "synthesizer.png"]),
+    lab.MOVE: ("#8fd0c0", _JOB + "StationEngineer.png", [_PLUMBER + "tank.png"]),
+    "Machines": ("#e0b04f", _JOB + "Chemist.png", ["Structures/Machines/mixer.rsi/mixer_empty.png"]),
+    "Jug mixing": ("#8ec5ff", _JOB + "Chemist.png", ["Objects/Specific/Chemistry/jug.rsi/icon_empty.png"]),
 }
 _SAME_STYLE = {
     "Step by step": (FOUND_SECTION, "Materials", "Items", "Needs fuel, uranium or plasma", "Materials, soap and contraband",
@@ -664,6 +676,10 @@ def main() -> None:
             guide.wanted.add(reagent_id)
     (DATA / "atmos.json").write_text(json.dumps(atmos, separators=(",", ":")), encoding="utf-8")
 
+    tiles, machines = lab.load_lab(RESOURCES, guide, sprite, slug)
+    entries += tiles
+    (DATA / "machines.json").write_text(json.dumps({"pages": machines, "stock": lab.stock(RESOURCES)}, separators=(",", ":")), encoding="utf-8")
+
     den = tide.load_tide(RESOURCES, guide, beakers, sprite, readable, slug, IMG, credit)
     (DATA / "tide.json").write_text(json.dumps(den, separators=(",", ":")), encoding="utf-8")  # Loaded only when it is opened.
 
@@ -679,7 +695,8 @@ def main() -> None:
         "views": [{"v": v, "name": name, "img": sprite(TEXTURES / path)} for v, name, path in VIEWS],
         "order": {"auto": list(SECTIONS.values()) + [OTHER_SECTION], "book": [*SECTIONS.values(), OTHER_SECTION, FOUND_SECTION],
                   "plumbing": [plumbing.BLUEPRINTS, *SECTIONS.values(), OTHER_SECTION, plumbing.SECTION],
-                  "kit": [COOKBOOK], "made": list(items.SECTIONS), "grind": grinder.SECTIONS, "spin": centrifuge.SECTIONS},
+                  "kit": [COOKBOOK], "made": list(items.SECTIONS), "grind": grinder.SECTIONS, "spin": centrifuge.SECTIONS,
+                  "machine": lab.SECTIONS, "hand": [*SECTIONS.values(), OTHER_SECTION]},
         "styles": styles,
         "reagents": {r: [guide.name(r), readable(guide.colour(r)), beakers(guide.colour(r))]
                      for r in sorted(guide.wanted)},

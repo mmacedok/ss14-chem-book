@@ -80,7 +80,7 @@ TOOLS = [
      "note": "Holds 30u. For fruit, and for plushies, if you are that kind of person.",
      "parts": [["MaterialWoodPlank1", 4], ["SheetPlastic1", 2], ["KnifePlastic", 1]]},
     {"id": "HandheldMixerPaperCentrifuge", "does": "Spins", "how": "2 metal rods, 15 cable, 2 vials and 2 sheets of paper.",
-     "note": "Holds 30u, 10 seconds a go. The vials are the hard part: look on the tables around medbay and in maintenance.",
+     "note": "Holds 30u, 10 seconds a go. Any autolathe prints the vials.",
      "parts": [["PartRodMetal1", 2], ["CableApcStack1", 15], ["ChemistryEmptyVial", 2], ["Paper", 2]]},
     {"id": "KitchenMicrowave", "does": "Heats", "how": "Any microwave. Every station has a few outside the kitchen.",
      "note": "Put the open container in and run it. It stops at about 373 K.", "parts": []},

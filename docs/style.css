@@ -277,6 +277,16 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8p
     font-weight: bold; }
 body.plain { max-width: 800px; overflow-wrap: anywhere; }
 
+.hand p, .hand ol, .hand ul, .card > ul, .card > p { margin: 0; }
+.hand ol, .hand ul, .card > ul { padding-left: 22px; display: flex; flex-direction: column; gap: 5px; }
+.hand .head { margin-top: 6px; }
+.hand { max-width: 90ch; margin: 10px 0; font-size: 15px; }
+.links { display: flex; flex-wrap: wrap; gap: 6px; }
+.links a { padding: 5px 11px; border-radius: 8px; background: var(--panel); color: var(--text); font-weight: bold; text-decoration: none; }
+.links a:hover { background: var(--line); }
+.splits { display: grid; grid-template-columns: auto 1fr; gap: 5px 14px; }
+.splits span:nth-child(odd) { font-weight: bold; }
+
 @media (max-width: 1000px) {
     .home { margin: 16px auto; }
     .home h1 { font-size: 24px; margin-bottom: 14px; }

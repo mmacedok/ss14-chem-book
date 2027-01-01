@@ -11,8 +11,8 @@ const stamp = require("./stamp.js");
 
 const docs = path.join(__dirname, "docs");
 const read = (file) => fs.readFileSync(path.join(docs, file), "utf-8");
-const data = { ...JSON.parse(read("data/index.json")), builds: JSON.parse(read("data/plumbing.json")), grinder: JSON.parse(read("data/grinder.json")),
-    centrifuge: JSON.parse(read("data/centrifuge.json")), atmos: JSON.parse(read("data/atmos.json")) };
+const data = site.withJugs({ ...JSON.parse(read("data/index.json")), lab: JSON.parse(read("data/machines.json")), builds: JSON.parse(read("data/plumbing.json")), grinder: JSON.parse(read("data/grinder.json")),
+    centrifuge: JSON.parse(read("data/centrifuge.json")), atmos: JSON.parse(read("data/atmos.json")) });
 
 const tide = JSON.parse(read("data/tide.json"));
 
@@ -50,7 +50,7 @@ function check(html, where) {
 }
 
 test("every recipe page renders at every size", () => {
-    for (const entry of data.entries.filter((e) => !["plumbing", "grind", "spin"].includes(e.v))) {
+    for (const entry of data.entries.filter((e) => !["plumbing", "grind", "spin", "hand", "machine"].includes(e.v))) {
         for (const { id } of entry.variants || [{ id: "" }]) {
             const file = recipe(entry, id);
             assert.strictEqual(file.at.length, data.sizes.length, entry.name);
@@ -433,4 +433,39 @@ test("Graytider's chem asks for nothing behind a lock", () => {
 test("the rest of the site doesn't wait for Graytider's chem", () => {
     assert.doesNotMatch(read("index.html"), /tide\.(js|css|json)/);
     assert.match(read("app.js"), /tide\.css\?v=(?!0")\w+/);
+});
+
+test("every jug recipe pours what the dispenser one gives, in the same order", () => {
+    const jugs = data.entries.filter((e) => e.v === "hand");
+    assert.strictEqual(jugs.length, data.entries.filter((e) => e.v === "auto").length);
+    check(site.renderHand(data), "jug guide");
+    for (const entry of jugs) {
+        const file = recipe({ ...entry, v: "auto" });
+        for (const page of file.pages) {
+            const made = site.handPage(data, state(), entry, page);
+            check(site.renderPage(data, state({ view: "hand" }), entry, made), entry.name);
+            const asked = page.blocks.find((b) => b.card);
+            if (asked) assert.deepStrictEqual(made.blocks.find((b) => b.card).rows, asked.rows.map(([r, a]) => [r, a]), entry.name);
+        }
+    }
+    for (let amount = 5; amount <= 1200; amount += 1) {
+        const pours = site.poursOf(amount);
+        assert.strictEqual(pours.reduce((sum, p) => sum + p, 0), amount);
+        assert.ok(pours.every((p) => p >= 5 && p <= 120), String(amount));
+    }
+});
+
+test("every machine has a page that says what it does and how to get it", () => {
+    const machines = data.entries.filter((e) => e.v === "machine");
+    for (const { k, name } of machines) assert.ok(data.lab.pages[k], name);
+    for (const entry of machines) {
+        const html = site.renderPage(data, state({ view: "machine" }), entry, site.machinePage(data, entry));
+        check(html, entry.name);
+        assert.match(html, /How to get one/);
+    }
+    // Every piece that the sandbox's RPLD makes, and every machine in its other menu, is here.
+    const game = JSON.parse(fs.readFileSync(path.join(__dirname, "SS14-Plumbing/src/data/game.json"), "utf-8"));
+    const pieces = [...game.rpld.recipes.map((r) => r.prototype), ...game.machines.map((m) => m.id)]
+        .filter((id) => id && !/^(PlumbingDuct|Effect)/.test(id));
+    for (const id of pieces) assert.ok(data.lab.pages[id], id);
 });
