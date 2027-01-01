@@ -23,6 +23,7 @@ import centrifuge
 import grinder
 import items
 import plumbing
+import tide
 from chem import RESOURCES, load_containers, load_game_bundle, presses
 from facts import OTHER_SECTION, SECTIONS, Facts
 
@@ -663,6 +664,9 @@ def main() -> None:
             guide.wanted.add(reagent_id)
     (DATA / "atmos.json").write_text(json.dumps(atmos, separators=(",", ":")), encoding="utf-8")
 
+    den = tide.load_tide(RESOURCES, guide, beakers, sprite, readable, slug, IMG, credit)
+    (DATA / "tide.json").write_text(json.dumps(den, separators=(",", ":")), encoding="utf-8")  # Loaded only when it is opened.
+
     containers = [{"name": c["name"], "size": c["size"], "img": sprite(c["sprite"])} for c in load_containers()]
     styles = {title: {"colour": colour, "badge": sprite(TEXTURES / badge),
                       "decor": [sprite(TEXTURES / d) for d in decor]}
@@ -681,6 +685,7 @@ def main() -> None:
                      for r in sorted(guide.wanted)},
         "entries": entries,
         "extras": guide.extras(entries),
+        "tide": [len(den["good"]), len(den["rest"])],
         "lessons": json.loads((DOCS / "build/lessons.json").read_text(encoding="utf-8")),  # From gen/sandbox.py.
     }
     (DATA / "index.json").write_text(json.dumps(index, separators=(",", ":")), encoding="utf-8")

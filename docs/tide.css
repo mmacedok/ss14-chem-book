@@ -1,0 +1,98 @@
+/* Graytider's chem: a den in the maintenance tunnels. The mess stays in the frame, the steps stay readable. */
+body.dept-tide { --bg: #15120f; --panel: #1d1915; --card: #2a231b; --line: #54442f; --dim: #b5a78f; --gold: #ffd34d; --board: #c79d66;
+    --pen: #241809; --red: #a3260f; background: #15120f url("img/tide-dirt.png") 0 0 / 128px; image-rendering: auto; }
+.dept-tide header { margin-bottom: 14px; }
+.dept-tide header::after { content: ""; flex: 0 0 100%; height: 10px; background: repeating-linear-gradient(-45deg, #ffd34d 0 14px, #1b1712 14px 28px); }
+.dept-tide #depts a.on { background: #ffd34d; color: #1b1712; }
+.den { max-width: 1240px; margin: 0 auto; }
+.den h1, .den h2, .den h3, .slip h1, .slip h2, .slip p { margin: 0; }
+.scrawl { display: block; max-width: 100%; height: auto; }
+.tunnel { height: 240px; background: url("img/tide-scene.png") center top / auto 320px repeat-x; image-rendering: pixelated; border-radius: 4px 4px 0 0; }
+.board { position: relative; margin: -18px 0 0; padding: 20px 26px 18px; border: 3px solid #2b1a0c;
+    background: repeating-linear-gradient(180deg, #0000 0 11px, #0002 11px 12px), linear-gradient(#5d3c20, #4a2e17); box-shadow: 0 5px 0 #0006; }
+.board::before, .board::after { content: ""; position: absolute; top: 12px; bottom: 12px; width: 7px;
+    background: radial-gradient(circle, #d9d2c4 0 2.5px, #0008 3px 3.5px, #0000 4px) center top / 7px 100% repeat-y; }
+.board::before { left: 8px; }
+.board::after { right: 8px; }
+.board p { margin-top: 10px; max-width: 66ch; font-size: 16px; color: #f6ead2; }
+.den h2 { margin: 30px 0 10px; }
+.den h3 { margin: 16px 0 8px; font: 18px Boxfont, sans-serif; color: #f6ead2; }
+.scraps { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; }
+.scrap { position: relative; display: flex; gap: 12px; align-items: center; padding: 16px 14px 12px; color: var(--pen); text-decoration: none;
+    background: repeating-linear-gradient(90deg, #0000 0 5px, #3a230a12 5px 6px), var(--board); box-shadow: 3px 4px 0 #0007; }
+.scrap:nth-child(3n + 1) { rotate: -0.7deg; }
+.scrap:nth-child(3n) { rotate: 0.6deg; }
+.scrap::before, .tape { content: ""; position: absolute; top: -8px; left: 38%; width: 74px; height: 17px; background: #efe6c9b8; rotate: -3deg; }
+.scrap:nth-child(even)::before { left: 12%; rotate: 4deg; }
+.scrap:hover, .scrap.on { background-color: #dcb47e; outline: 3px solid #ffd34d; }
+.scrap img { width: 48px; height: 48px; flex: none; }
+.scrap span, .shelf span, .raid span { min-width: 0; }
+.scrap b { display: block; font: 19px/1.15 Boxfont, sans-serif; }
+.scrap strong { display: block; color: var(--red); }
+.scrap small { display: block; font-size: 13px; }
+.shelf, .tools, .raid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); margin-top: 10px; }
+.shelf > div, .raid > div, .tool { display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px; background: #2a231bee; border: 2px solid #54442f; }
+.shelf img, .raid > div > img, .tool > img { width: 48px; height: 48px; flex: none; }
+.shelf small, .raid small, .tool small { display: block; color: var(--dim); font-size: 13px; }
+.shelf .at { color: #b6f08a; }
+.tool p { margin: 2px 0; }
+.tool em { padding: 0 8px; margin-left: 4px; background: #8fd0ff; color: #10202c; font-style: normal; font-weight: bold; font-size: 12px; }
+.tool .parts { display: flex; flex-wrap: wrap; gap: 4px 12px; font-weight: bold; }
+.tool .parts span { display: inline-flex; align-items: center; gap: 3px; }
+.tool .parts img, .haul img { width: 26px; height: 26px; }
+.haul { display: flex !important; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.crate { display: flex; width: 100%; align-items: center; gap: 10px; margin: 10px 0 6px; text-align: left; border: 2px solid #2b1a0c; border-radius: 0;
+    font: 17px Boxfont, sans-serif; background: repeating-linear-gradient(180deg, #0000 0 9px, #0002 9px 10px), #4a2e17; color: #f6ead2; }
+.crate:hover { background-color: #5d3c20; }
+.crate small { margin-left: auto; color: var(--dim); }
+.chips { display: grid; gap: 6px; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+.chip { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 10px; background: #2a231b; border-left: 4px solid #8d6c43; color: #f6ead2;
+    font-weight: bold; text-decoration: none; }
+.chip:hover, .chip.on { background: #463824; border-color: #ffd34d; }
+.chip > img { width: 28px; height: 28px; }
+.chip span { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.2; }
+.chip i img { width: 22px; height: 22px; vertical-align: middle; }
+
+.dept-tide #panel { background: none; padding: 12px 6px 10px; border-radius: 0; }
+.slip { position: relative; padding: 22px 20px 18px; color: var(--pen); font-size: 16px; line-height: 1.45;
+    background: repeating-linear-gradient(90deg, #0000 0 6px, #3a230a0e 6px 7px), #d2aa74; box-shadow: 4px 5px 0 #0008; }
+.slip .name { display: flex; gap: 14px; align-items: center; }
+.slip .name > img { width: 72px; height: 72px; }
+.slip .name div { flex: 1; min-width: 0; }
+.slip h1 { font: 27px/1.1 Boxfont, sans-serif; }
+.slip .name p { color: var(--red); font-weight: bold; }
+.slip .shut { align-self: flex-start; padding: 4px 10px; color: var(--pen); font-size: 18px; text-decoration: none; }
+.slip h2 { margin: 16px 0 6px; padding-bottom: 2px; font: 20px Boxfont, sans-serif; border-bottom: 3px solid var(--pen); }
+.slip a { color: #7a1c08; font-weight: bold; }
+.slip small { color: #513815; font-size: 13px; }
+.slip .why { margin: 10px 0 4px; font-weight: bold; }
+.slip .od { color: var(--red); }
+.slip ul, .slip ol { list-style: none; margin: 0; padding: 0; }
+.slip li { display: flex; gap: 10px; align-items: center; }
+.slip .grab { display: grid; gap: 4px 12px; grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr)); }
+.slip .grab img { width: 32px; height: 32px; flex: none; }
+.slip .grab small { display: block; }
+.slip .do li { padding: 9px 0; border-bottom: 2px dashed #8a6334; align-items: flex-start; font-size: 17px; }
+.slip .do li:last-child { border: 0; }
+.slip .do img { height: 26px; width: 26px; flex: none; }
+.slip .do small { display: block; }
+.slip .part { padding: 8px 0; border-bottom: 2px dashed #8a6334; }
+.slip .part > div { display: flex; align-items: center; gap: 8px; }
+.slip .part > div img { width: 28px; height: 28px; }
+.slip .part > div span { margin-left: auto; font-weight: bold; color: var(--red); }
+.slip .part li { padding: 3px 0 3px 8px; font-size: 15px; }
+.slip .part li img { width: 26px; height: 26px; flex: none; }
+.slip .dim { color: #513815; margin-top: 6px; }
+.slip .tip { margin-top: 14px; padding: 10px 12px; background: #f3ead0; rotate: -0.4deg; }
+.slip .report { margin-top: 14px; background: none; border: 2px solid #8a6334; border-radius: 0; color: var(--pen); }
+
+@media (max-width: 1000px) {
+    .dept-tide header { margin-bottom: 8px; }
+    .tunnel { height: 168px; background-size: auto 224px; }
+    .board { padding: 14px 24px; margin-top: -10px; }
+    .scrap { rotate: none !important; }
+    .scraps { gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); }
+    .chips { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
+    .slip { padding: 20px 14px 14px; }
+    .dept-tide #panel { padding: 10px 0; }
+}

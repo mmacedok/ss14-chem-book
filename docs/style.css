@@ -168,7 +168,7 @@ main { display: flex; gap: 12px; align-items: flex-start; }
     mask: var(--fill) 0 0 / var(--s); image-rendering: pixelated; }
 .centrifuge { background: url("img/centrifuge-base-spinning.png") 0 0 / calc(3 * var(--s)) var(--s); animation: spin 0.3s steps(3) infinite; }
 @keyframes spin { to { background-position-x: calc(-3 * var(--s)); } }
-@media (max-width: 480px) { .spin { --s: 64px; } }
+@media (max-width: 480px) { .spin { --s: 64px; } #depts { flex-basis: 100% !important; } }
 @media (prefers-reduced-motion: reduce) { .centrifuge { animation: none; } }
 
 .labeler { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
@@ -249,13 +249,19 @@ a.atmos-tag:hover { border-color: var(--c, var(--atmos)); }
     border-radius: 14px; padding: 16px; }
 
 #search[hidden] + button { margin-left: auto; }
-.home { max-width: 1100px; margin: 5vh auto; }
+.home { max-width: 1240px; margin: 5vh auto; }
 .home h1 { margin: 0 0 24px; font: 32px Boxfont, sans-serif; text-align: center; }
 .doors { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 20px; }
 .door { --c: var(--gold); display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 32px 28px 28px;
     border: 2px solid color-mix(in srgb, var(--c) 40%, transparent); border-radius: 16px; text-decoration: none;
     color: var(--text); background: color-mix(in srgb, var(--c) 8%, var(--panel)); }
 .door.atmos { --c: var(--atmos); }
+/* Boarded up: two planks across its picture. */
+.door.tide { --c: #d8a860; position: relative; background-color: #241c14; }
+.door.tide::before, .door.tide::after { content: ""; position: absolute; top: 74px; left: calc(50% - 110px); width: 220px; height: 22px; rotate: -14deg;
+    background: radial-gradient(circle at 10px 50%, #e6dfd0 0 3px, #0000 3.5px), radial-gradient(circle at 210px 50%, #e6dfd0 0 3px, #0000 3.5px),
+        linear-gradient(#8a5a30, #6b4321); border: 2px solid #2b1a0c; }
+.door.tide::after { top: 112px; rotate: 9deg; }
 .door:hover { border-color: var(--c); background: color-mix(in srgb, var(--c) 15%, var(--panel)); }
 .door img { width: 128px; height: 128px; }
 .door h2 { margin: 0; font: 40px Boxfont, sans-serif; color: var(--c); }
@@ -278,6 +284,8 @@ body.plain { max-width: 800px; overflow-wrap: anywhere; }
     .door { padding: 18px; gap: 8px; }
     .door img { width: 72px; height: 72px; }
     .door h2 { font-size: 30px; }
+    .door.tide::before { top: 32px; }
+    .door.tide::after { top: 62px; }
     body.paged #list { display: none; }
     #panel { position: static; max-height: none; }
     #strip { flex-direction: column; align-items: stretch; }
@@ -285,6 +293,8 @@ body.plain { max-width: 800px; overflow-wrap: anywhere; }
     #search { flex-basis: 100%; }
     header { gap: 8px; }
     header button { flex: 1; }
+    #depts { flex: 1 0 auto; }
+    #depts a { flex: 1; }
     #aims .dim { width: 100%; }
     #aims button { flex: 1; padding: 6px 4px; }
     /* Below 16px, phones zoom in when a field is tapped. */

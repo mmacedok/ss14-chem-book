@@ -21,6 +21,9 @@ const pageFor = (data, state, file) => (state.ratio ? file.ratio : file.pages[sh
 /** What a report says about where the reader was. */
 function feedbackContext(data, state, entry) {
     const amount = state.ratio ? "ratios" : state.aim ? `make at least ${state.aim}u` : `${state.size}u container`;
+    if (state.dept === "tide") {
+        return `Graytider's chem${state.tideId ? `: ${state.tideId}` : ""}\nGame files: ${data.version.date} (${data.version.commit})`;
+    }
     if (state.dept === "atmos") {
         const tab = ATMOS_TABS.find(([id]) => id === state.atmosView);
         return `Atmos: ${state.atmosItem ? state.atmosItem.name : tab[1]}\n`
@@ -779,6 +782,9 @@ function renderHome(data) {
         + door("atmos", "#/atmos/learn", icons.rpd, "Atmos", "Air, pipes and gases.", [
             `${lessons.length} lessons from zero and a sandbox`, `${gases.length} gases and ${reactions.length} reactions`,
             `${rpd.length} RPD pieces explained`, "Gas, mixer and condenser calculators"])
+        + door("tide", "#/tide", "img/clothing-mask-gas-icon.png", "Graytider's chem", "For everyone chem won't let in.", [
+            `${data.tide[0]} mixes worth the walk`, `${data.tide[1]} things you can make with no access`,
+            "Your own lab from planks and paper", "Where to find all of it"])
         + `</div></div>`;
 }
 
@@ -844,6 +850,7 @@ function start() {
     };
     const files = new Map();
     let data, entry = null, shown = null, asked = 0, toasting;
+    let tide = null, tideAsked = null;
     let communityBuilds = null, communityLoading = false;
     let atmosBuilds = null, atmosBuildsLoading = false;
 
@@ -931,6 +938,10 @@ function start() {
             byId("list").innerHTML = renderHome(data);
             return;
         }
+        if (state.dept === "tide") {
+            byId("list").innerHTML = tide ? window.Tide.list(tide, state) : '<p class="dim">Prying the door open...</p>';
+            return;
+        }
         if (state.dept === "atmos") {
             byId("list").innerHTML = state.atmosView === "calc" && !state.search.trim() ? renderAtmosCalc(data, state.calc)
                 : state.atmosView === "learn" && !state.search.trim() ? renderAtmosLearn(data, state)
@@ -944,14 +955,16 @@ function start() {
     }
 
     function drawChrome() {
-        const isAtmos = state.dept === "atmos", isHome = state.dept === "home";
+        const isAtmos = state.dept === "atmos", isHome = state.dept === "home", isTide = state.dept === "tide";
         document.body.classList.toggle("dept-atmos", isAtmos);
+        document.body.classList.toggle("dept-tide", isTide);
         for (const a of document.querySelectorAll("#depts a")) {
             a.classList.toggle("on", a.dataset.dept === state.dept);
         }
-        for (const id of ["search", "tabs"]) byId(id).hidden = isHome;
+        byId("search").hidden = isHome;
+        byId("tabs").hidden = isHome || isTide;
         byId("search").placeholder = isAtmos
-            ? "Search Atmos: oxygen, frezon, tritium, scrubber, manifold..."
+            ? "Search Atmos: oxygen, frezon, tritium, scrubber, manifold..." : isTide ? "Search the stash: burns, banana, flare, smoke..."
             : "Search: bicaridine, burns, plasteel, grenade...";
         if (isAtmos) {
             byId("tabs").innerHTML = atmosTabs(data).map((v) => `<a href="#/atmos/${v.v}" class="${v.v === state.atmosView
@@ -962,7 +975,7 @@ function start() {
         }
         const tab = byId("tabs").querySelector(".on");
         if (tab) byId("tabs").scrollLeft = tab.offsetLeft - (byId("tabs").clientWidth - tab.offsetWidth) / 2;
-        for (const id of ["strip", "aims"]) byId(id).hidden = isHome || isAtmos || (state.view === "learn" && !entry); // Nothing to measure there.
+        for (const id of ["strip", "aims"]) byId(id).hidden = isHome || isAtmos || isTide || (state.view === "learn" && !entry); // Nothing to measure there.
         const bySize = !state.aim && !state.ratio;
         const same = data.containers.filter((c) => c.size === state.size);
         const chosen = same.find((c) => c.name === state.box) || same[0];
@@ -980,6 +993,15 @@ function start() {
 
     async function drawPage() {
         const panel = byId("panel");
+        if (state.dept === "tide") {
+            const recipe = tide && window.Tide.find(tide, state.tideId);
+            panel.hidden = !recipe;
+            document.body.classList.toggle("paged", !!recipe);
+            if (!recipe) return;
+            panel.innerHTML = window.Tide.page(tide, recipe);
+            panel.scrollTop = 0;
+            return;
+        }
         if (state.dept === "atmos") {
             panel.hidden = !state.atmosItem;
             document.body.classList.toggle("paged", !!state.atmosItem);
@@ -1025,8 +1047,33 @@ function start() {
         drawPage();
     }
 
+    /** Graytider's chem has its own style, script and data. They load the first time it is opened. */
+    function openTide() {
+        const part = (tag, attributes) => new Promise((done, fail) => {
+            document.head.append(Object.assign(document.createElement(tag), attributes, { onload: done, onerror: fail }));
+        });
+        tideAsked ??= Promise.all([part("link", { rel: "stylesheet", href: "tide.css?v=2ce569a5" }), part("script", { src: "tide.js?v=9aa3671f" }),
+            fetch("data/tide.json", { cache: "no-cache" }).then((reply) => reply.json())]).then(([, , found]) => { tide = found; });
+        tideAsked.then(() => {
+            if (state.dept !== "tide") return;
+            draw();
+            if (state.tideId && matchMedia("(max-width: 1000px)").matches) byId("depts").scrollIntoView();
+        }, () => {
+            tideAsked = null;
+            if (state.dept === "tide") byId("list").innerHTML = '<p class="warn">The door is stuck. Reload the page.</p>';
+        });
+    }
+
     function route() {
         const [, view, id, variant] = location.hash.split("/");
+        if (view === "tide") {
+            state.dept = "tide";
+            state.tideId = id || "";
+            entry = state.atmosItem = null;
+            state.atmosKind = state.page = "";
+            if (!tide) draw();
+            return openTide();
+        }
         if (view === "atmos") {
             state.dept = "atmos";
             entry = null;
@@ -1173,7 +1220,7 @@ function start() {
         else if (send) sendFeedback(hit);
         else if (size) resize(Number(size), box);
         else if (fold) {
-            if (state.view === "extras") toggle(state.opened, fold, "opened");
+            if (state.view === "extras" || state.dept === "tide") toggle(state.opened, fold, "opened");
             else toggle(state.folded, fold, "folded");
             drawList();
         } else if (tick) {
@@ -1205,7 +1252,9 @@ function start() {
             }
         } else if (id === "search") {
             state.search = value;
-            if (entry && matchMedia("(max-width: 1000px)").matches) location.hash = "#/" + state.view;
+            if (state.dept === "tide") {
+                if (state.tideId && matchMedia("(max-width: 1000px)").matches) location.hash = "#/tide";
+            } else if (entry && matchMedia("(max-width: 1000px)").matches) location.hash = "#/" + state.view;
             drawChrome();
             drawList();
         } else if (id === "amount" && Number(value) >= 5) {
@@ -1234,6 +1283,9 @@ function start() {
         if (event.key === "Escape") {
             state.search = byId("search").value = "";
             draw();
+        } else if (event.key === "Enter" && event.target.id === "search" && state.dept === "tide") {
+            const first = tide && state.search.trim() && byId("list").querySelector("a.scrap, a.chip");
+            if (first) location.hash = first.getAttribute("href");
         } else if (event.key === "Enter" && event.target.id === "search" && state.dept === "atmos") {
             const first = state.search.trim() && byId("list").querySelector("a.tile");
             if (first) location.hash = first.getAttribute("href");

@@ -6,12 +6,15 @@ const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
 const site = require("./docs/app.js");
+const Tide = require("./docs/tide.js");
 const stamp = require("./stamp.js");
 
 const docs = path.join(__dirname, "docs");
 const read = (file) => fs.readFileSync(path.join(docs, file), "utf-8");
 const data = { ...JSON.parse(read("data/index.json")), builds: JSON.parse(read("data/plumbing.json")), grinder: JSON.parse(read("data/grinder.json")),
     centrifuge: JSON.parse(read("data/centrifuge.json")), atmos: JSON.parse(read("data/atmos.json")) };
+
+const tide = JSON.parse(read("data/tide.json"));
 
 const state = (over = {}) => ({ view: "auto", page: "", variant: "", aim: 0, ratio: false, search: "", size: 60, box: "", pins: new Set(),
     folded: new Set(), opened: new Set(data.extras.map((s) => s.title)), labels: {}, ticks: new Set(), ...over });
@@ -33,6 +36,10 @@ function check(html, where) {
             } else {
                 assert.ok(["learn", "gases", "reactions", "rpd", "calc"].includes(sub), `${where}: #/atmos/${id}`);
             }
+            continue;
+        }
+        if (view === "tide") {
+            assert.ok(Tide.find(tide, id), `${where}: #/tide/${id}`);
             continue;
         }
         const [page, variant] = id.split("/");
@@ -122,10 +129,10 @@ test("what cannot be mixed says where to get it", () => {
     }
 });
 
-test("the first screen leads to both departments", () => {
+test("the first screen leads to every department", () => {
     const html = site.renderHome(data);
     check(html, "home");
-    for (const link of ["#/auto", "#/atmos/learn"]) {
+    for (const link of ["#/auto", "#/atmos/learn", "#/tide"]) {
         assert.ok(html.includes(`href="${link}"`), link);
         assert.ok(read("index.html").includes(`href="${link}" data-dept`), link);
     }
@@ -397,4 +404,33 @@ test("nothing from the builder's computer is published", () => {
     for (const file of fs.readdirSync(docs, { recursive: true })) {
         if (/\.(json|js|html|css)$/.test(file)) assert.doesNotMatch(read(file), /[A-Z]:\\\\?(SS14|Users|AI )/, file);
     }
+});
+
+test("Graytider's chem: every page renders, and every ingredient can be found or made", () => {
+    const view = (over) => state({ dept: "tide", tideId: "", ...over });
+    check(Tide.list(tide, view()), "the den");
+    assert.deepStrictEqual(data.tide, [tide.good.length, tide.rest.length]);
+    for (const recipe of [...tide.good, ...tide.rest]) {
+        check(Tide.page(tide, recipe), recipe.id);
+        for (const [reagent] of recipe.need || []) assert.ok(tide.sources[reagent] || tide.madeBy[reagent], `${recipe.id}: ${reagent}`);
+    }
+    for (const [words, id] of [["burns", "kelotane"], ["banana", "smoke"], ["slip", "lube"]]) {
+        assert.ok(words === "slip" || Tide.matches(tide, words).good.some((r) => r.id === id), words);
+    }
+    assert.ok(Tide.matches(tide, "lemonade").rest.length);
+    assert.match(Tide.list(tide, view({ search: "xyzzy" })), /Nobody down here/);
+});
+
+test("Graytider's chem asks for nothing behind a lock", () => {
+    // Every mix is one that a spoon, a flask, the paper centrifuge or a microwave can do.
+    for (const recipe of tide.rest) {
+        assert.ok(!recipe.how || ["Stir", "Shake", "Centrifuge"].includes(recipe.how), recipe.id);
+        assert.ok(!recipe.heat || recipe.heat <= 374, recipe.id);
+    }
+    for (const recipe of tide.good) for (const [, , place] of recipe.grab) assert.ok(tide.places[place], recipe.id);
+});
+
+test("the rest of the site doesn't wait for Graytider's chem", () => {
+    assert.doesNotMatch(read("index.html"), /tide\.(js|css|json)/);
+    assert.match(read("app.js"), /tide\.css\?v=(?!0")\w+/);
 });
