@@ -1,4 +1,4 @@
-import { entities, reagents, type EntityProto } from "./data.ts";
+import { entities, gases, reagents, type EntityProto } from "./data.ts";
 import { fromDouble, type Cents } from "./fixed.ts";
 import { parseDir, parseLayer, PlumbingNode, type NodeOwner } from "./nodes.ts";
 import { ROOM_TEMPERATURE, solutionOf, type Solution } from "./solution.ts";
@@ -17,6 +17,8 @@ export interface Synthesizer {
   costs: Record<string, number>;
   battery: { charge: number; max: number; rate: number; updated: number };
 }
+/** `gas`: what is in the atmos pipe behind it, chosen by the player because the sandbox has no atmos */
+export interface Condenser { enabled: boolean; gas: string | null }
 export interface PillPress {
   enabled: boolean;
   dosage: number;
@@ -51,7 +53,7 @@ export class Entity implements NodeOwner {
 
   /** Drives the working animation, bugs included: some machines forget to turn it off. */
   running = false;
-  readonly interval: number | null;
+  interval: number | null;
   nextUpdate = 0;
   inlet?: Inlet;
   outlet?: Outlet;
@@ -60,6 +62,7 @@ export class Entity implements NodeOwner {
   reactor?: Reactor;
   synth?: Synthesizer;
   press?: PillPress;
+  condenser?: Condenser;
   drain?: Drain;
   /** Smart dispenser: most it takes of each reagent */
   maxPerReagent?: Cents;
@@ -113,6 +116,10 @@ export class Entity implements NodeOwner {
         enabled: true, dosage: 10, patches: false, pillType: 0, label: "", mixing: false, east: 0, west: 0, made: [],
       };
     }
+    if (c.GasCondenser) {
+      this.condenser = { enabled: true, gas: null };
+      this.interval = 1;
+    }
     if (c.Drain) {
       this.drain = { auto: c.Drain.autoDrain ?? true, destroyed: c.Drain.unitsDestroyedPerSecond ?? 3, next: 0 };
     }
@@ -132,6 +139,13 @@ export class Entity implements NodeOwner {
     const solution = this.solutions.get(name);
     if (!solution) throw new Error(`${this.proto} has no solution ${name}`);
     return solution;
+  }
+
+  /** What a container can be filled from: an output, a sink or a condenser's tank. */
+  drawable(): Solution | null {
+    const { PlumbingOutput: output, DrainableSolution: drain } = this.def.comps;
+    if (output) return this.solution(output.solutionName ?? "output");
+    return drain ? this.solution(drain.solution) : null;
   }
 
   /** The solution an outlet gives out: a filter has one lane per outlet. */
@@ -166,6 +180,7 @@ export class Entity implements NodeOwner {
     if (f) out.f = { on: f.enabled, ids: [...f.reagents] };
     if (this.reactor) out.re = { on: this.reactor.enabled, t: this.reactor.temperature, ids: [...this.reactor.targets] };
     if (this.synth) out.sy = { on: this.synth.enabled, id: this.synth.selected };
+    if (this.condenser) out.gc = { on: this.condenser.enabled, gas: this.condenser.gas };
     if (this.press) {
       const { made: _made, ...settings } = this.press;
       out.pr = settings;
@@ -189,6 +204,10 @@ export class Entity implements NodeOwner {
     if (this.synth && saved.sy) {
       this.synth.enabled = !!saved.sy.on;
       if (saved.sy.id in this.synth.costs) this.synth.selected = saved.sy.id;
+    }
+    if (this.condenser && saved.gc) {
+      this.condenser.enabled = !!saved.gc.on;
+      if (Object.hasOwn(gases, saved.gc.gas)) this.condenser.gas = saved.gc.gas;
     }
     if (this.press && saved.pr) Object.assign(this.press, saved.pr, { made: [] });
   }

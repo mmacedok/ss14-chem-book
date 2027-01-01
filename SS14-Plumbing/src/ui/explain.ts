@@ -1,5 +1,5 @@
 /** Says in plain words what a duct or machine is doing, or what it is waiting for. */
-import { reactions, reagents } from "../engine/data.ts";
+import { gases, reactions, reagents } from "../engine/data.ts";
 import type { Entity } from "../engine/entity.ts";
 import { fromInt, toFloat } from "../engine/fixed.ts";
 import { MAX_PILLS_ON_TILE, mixTargets, outletsOf } from "../engine/machines.ts";
@@ -40,7 +40,8 @@ export function labelsOf(world: World): Map<Entity, string> {
   for (const e of world.entities.values()) {
     if (e.isDuct) continue;
     const short = e.def.name.replace(/^plumbing /, "").replace("inline plumbing ", "inline ");
-    const label = e.synth?.selected ? `${nameOf(e.synth.selected)} ${short}` : short;
+    const made = e.synth?.selected ?? (e.condenser?.gas ? gases[e.condenser.gas].reagent : null);
+    const label = made ? `${nameOf(made)} ${short}` : short;
     alike.set(label, [...(alike.get(label) ?? []), e]);
   }
   for (const [label, same] of alike) same.forEach((e, i) => labels.set(e, same.length > 1 ? `${label} ${i + 1}` : label));
@@ -176,6 +177,15 @@ function explainSynthesizer(entity: Entity, world: World): Note[] {
   return notes;
 }
 
+function explainCondenser(entity: Entity, world: World): Note[] {
+  const { enabled, gas } = entity.condenser!;
+  if (!enabled) return [bad("Disabled in its window.")];
+  if (gas === null) return [bad("No gas in its pipe. Pick one in its window.")];
+  if (!world.powered) return [bad("No power.")];
+  const name = nameOf(gases[gas].reagent);
+  return [entity.solution("tank").available <= 0 ? wait(`Full of ${name}, ready to be pulled.`) : good(`Condensing ${name}.`)];
+}
+
 function explainFilter(entity: Entity, world: World): Note[] {
   const { enabled, reagents: chosen } = (entity.filter ?? entity.inline)!;
   const names = list([...chosen].map(nameOf));
@@ -225,6 +235,7 @@ export function explain(entity: Entity, world: World): Note[] {
   if (entity.reactor) return explainReactor(entity, world);
   if (entity.press) return explainPress(entity, world);
   if (entity.synth) return explainSynthesizer(entity, world);
+  if (entity.condenser) return explainCondenser(entity, world);
   if (entity.filter || entity.inline) return explainFilter(entity, world);
   if (entity.drain) return explainDrain(entity, world);
   const notes = explainTank(entity, world);

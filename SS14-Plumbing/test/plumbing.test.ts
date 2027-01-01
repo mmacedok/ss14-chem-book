@@ -260,3 +260,25 @@ test("saving and loading keeps the build", () => {
   copy.load(saved);
   assert.deepEqual(JSON.parse(JSON.stringify(copy.save())), saved);
 });
+
+test("a condenser turns the gas in its pipe into about 1u of nitrogen a second, and only that with power", () => {
+  const b = new Bench();
+  const condenser = b.world.spawn("BaseGasCondenser", 0, 0);
+  const output = b.build("Output", 1, 0, 1);
+  b.world.setPowered(false);
+  condenser.condenser!.gas = "Nitrogen";
+  b.cycles(10);
+  assert.deepEqual(has(condenser, "tank"), {});
+  b.world.setPowered(true);
+  b.cycles(10);
+  const made = (has(output, "output").Nitrogen ?? 0) + (has(condenser, "tank").Nitrogen ?? 0);
+  assert.ok(made >= 19 && made <= 21, `${made}u`);
+});
+
+test("a saved condenser keeps its gas", () => {
+  const b = new Bench();
+  const condenser = b.world.spawn("BaseGasCondenser", 0, 0);
+  condenser.condenser!.gas = "Plasma";
+  b.world.load(b.world.save());
+  assert.equal([...b.world.entities.values()][0].condenser!.gas, "Plasma");
+});

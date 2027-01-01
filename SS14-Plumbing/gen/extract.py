@@ -173,12 +173,45 @@ def entities() -> dict:
             "desc": full.get("description", ""),
             "nodes": [
                 {"name": name, "dir": node["pipeDirection"], "layer": node.get("pipeLayer", "Primary")}
-                for name, node in comps["NodeContainer"]["nodes"].items()
+                for name, node in comps["NodeContainer"]["nodes"].items() if node["nodeGroupID"] == "Plumbing"
             ],
             "solutions": solutions,
             "comps": {k: comps[k] for k in WANTED if k in comps},
         }
     return out
+
+
+def condenser() -> dict:
+    """The gas condenser is an atmos machine that Starlight gave plumbing outlets. It isn't built with the RPLD."""
+    def find(path: str, rid: str) -> dict:
+        return next(r for r in yaml.load((PROTOTYPES / path).read_text(encoding="utf-8-sig"), Loader=Loader) if r.get("id") == rid)
+
+    path = "Structures/Piping/Atmospherics/unary.yml"
+    base = find(f"Entities/{path}", "BaseGasCondenser")
+    comps = {c["type"]: {k: v for k, v in c.items() if k != "type"} for c in base["components"]}
+    nodes = {}
+    for part in (base, find(f"_Starlight/Partials/Entities/{path}", "BaseGasCondenser")):
+        for comp in part["components"]:
+            if comp["type"] == "NodeContainer":
+                nodes |= comp["nodes"]
+            else:
+                comps[comp["type"]] = comps.get(comp["type"], {}) | {k: v for k, v in comp.items() if k != "type"}
+    huge = find("Entities/Objects/base_solution.yml", "SolutionHuge")
+    tank = next(c["solution"] for c in huge["components"] if c["type"] == "Solution")
+    return {
+        "name": base["name"],
+        "desc": base["description"],
+        "nodes": [{"name": name, "dir": node["pipeDirection"], "layer": "Primary"}
+                  for name, node in nodes.items() if node["nodeGroupID"] == "Plumbing"],
+        "solutions": [{"id": "tank", "maxVol": float(tank["maxVol"]), "canReact": bool(tank.get("canReact", True))}],
+        "comps": {k: comps[k] for k in (*WANTED, "GasCondenser", "DrainableSolution") if k in comps},
+    }
+
+
+def gases(raws: list[dict]) -> dict:
+    """What a condenser makes of each gas, and how much energy a mole of it takes."""
+    return {r["id"]: {"reagent": r["reagent"], "heat": float(r["molarHeatCapacity"])}
+            for r in raws if "!partial" not in r and "reagent" in r}
 
 
 def rpld(strings: dict[str, str]) -> dict:
@@ -197,7 +230,7 @@ def rpld(strings: dict[str, str]) -> dict:
 
 def main() -> None:
     strings = locale()
-    kinds = load_kinds("reagent", "reaction")
+    kinds = load_kinds("reagent", "reaction", "gas")
     commit = subprocess.run(["git", "-c", "safe.directory=*", "-C", str(ROOT), "log", "-1", "--format=%H %cs"],
                             capture_output=True, text=True, check=True, env=os.environ | {"GIT_OPTIONAL_LOCKS": "0"})
     sha, date = commit.stdout.split()
@@ -205,7 +238,8 @@ def main() -> None:
         "source": {"commit": sha, "date": date},
         "reagents": reagents(kinds["reagent"], strings),
         "reactions": reactions(kinds["reaction"]),
-        "entities": entities(),
+        "gases": gases(kinds["gas"]),
+        "entities": entities() | {"BaseGasCondenser": condenser()},
         "rpld": rpld(strings),
     }
     known = data["reagents"]
@@ -213,6 +247,9 @@ def main() -> None:
         for rid in [x[0] for x in r["reactants"]] + [x[0] for x in r["products"]]:
             if rid not in known:
                 raise ValueError(f"{r['id']}: unknown reagent {rid}")
+    for gas, made in data["gases"].items():
+        if made["reagent"] not in known:
+            raise ValueError(f"{gas}: unknown reagent {made['reagent']}")
     OUT.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(f"{len(known)} reagents, {len(data['reactions'])} reactions, {len(data['entities'])} entities, "
           f"{len(data['rpld']['recipes'])} RPLD recipes, {OUT.stat().st_size // 1024} KB")

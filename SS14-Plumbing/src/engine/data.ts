@@ -47,9 +47,14 @@ export interface Recipe {
 }
 
 export const source = raw.source;
+export const gases = raw.gases as Record<string, { reagent: string; heat: number }>;
 export const reagents = raw.reagents as Record<string, Reagent>;
 export const entities = raw.entities as unknown as Record<string, EntityProto>;
-export const recipes = raw.rpld.recipes as Recipe[];
+/** Not an RPLD recipe: in the game the condenser is a machine you assemble. Here it is placed like the rest, at no charge. */
+const CONDENSER: Recipe = {
+  id: "Condenser", category: "PlumbingSupply", sprite: "condenser", mode: "ConstructObject", prototype: "BaseGasCondenser", cost: 0,
+};
+export const recipes = [...raw.rpld.recipes as Recipe[], CONDENSER];
 export const maxCharges = raw.rpld.charges;
 const text = raw.rpld.text as Record<string, string>;
 

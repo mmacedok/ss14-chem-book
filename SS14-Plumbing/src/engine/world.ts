@@ -211,7 +211,7 @@ export class World {
 
   /** Uses a container on an output or sink. Returns how much was drawn. */
   draw(entity: Entity, held: Held): Cents {
-    const from = entity.solution(entity.def.comps.PlumbingOutput!.solutionName ?? "output");
+    const from = entity.drawable()!;
     const amount = Math.min(from.volume, held.transfer ?? Infinity, held.solution.available);
     if (amount <= 0) return 0;
     addWhole(held.solution, from.split(amount), this.watch(entity));

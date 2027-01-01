@@ -244,8 +244,8 @@ export class Game {
         this.onSound("glug");
       }
       this.say(x, y, amount > 0 ? loc("plumbing-input-poured", { amount: units(amount) }) : loc("plumbing-input-full"));
-    } else if (comps.PlumbingOutput) {
-      const from = entity.solution(comps.PlumbingOutput.solutionName ?? "output");
+    } else if (entity.drawable()) {
+      const from = entity.drawable()!;
       const amount = this.world.draw(entity, this.held);
       if (amount > 0) {
         this.say(x, y, loc("plumbing-output-filled", { amount: units(amount) }));

@@ -47,6 +47,8 @@ SPRITES: dict[str, tuple[str, tuple[str, ...]]] = {
     "Objects/Specific/Chemistry/jug.rsi": ("jug", ("icon_empty", *(f"fill-{i}" for i in range(1, 7)))),
     "_Starlight/Objects/Tools/rpld.rsi": ("rpld", ("icon",)),
     "Effects/rcd.rsi": ("rcd", ("construct0", "deconstruct2", "deconstructPreview")),
+    "Structures/Piping/Atmospherics/condenser.rsi": (
+        "condenser", ("off", "on", "pipe", "trans", *(f"fill-{i}" for i in range(1, 8)))),
     "Fluids/puddle.rsi": ("puddle", tuple(f"splat{i}" for i in range(16))),
 }
 TILES = ("plating", "lattice")
@@ -110,9 +112,10 @@ def sprites() -> Sheet:
 def icons() -> Sheet:
     sheet = Sheet(64)
     files = [p for folder in ICON_FOLDERS for p in sorted((TEXTURES / folder).glob("*.png"))]
-    for path in files + [TEXTURES / f for f in ICON_FILES]:
+    condenser = TEXTURES / "Structures/Piping/Atmospherics/condenser.rsi"
+    for name, path in [(p.stem, p) for p in files + [TEXTURES / f for f in ICON_FILES]] + [("condenser", condenser / "off.png")]:
         image = read(path)
-        sheet.add(path.stem, image if image.size == (64, 64) else image.resize((64, 64), Image.Resampling.NEAREST))
+        sheet.add(name, image if image.size == (64, 64) else image.resize((64, 64), Image.Resampling.NEAREST))
     return sheet
 
 

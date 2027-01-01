@@ -1,7 +1,8 @@
 /** The machines' own windows, control by control like the game's. */
-import { entities, loc, reagents } from "../engine/data.ts";
+import { entities, gases, loc, reagents } from "../engine/data.ts";
 import type { Entity, Pill } from "../engine/entity.ts";
 import { fromFloat, fromInt, toFloat } from "../engine/fixed.ts";
+import { condensedPerSecond, PIPE_MOLES } from "../engine/machines.ts";
 import { button, h, refresh, units } from "./dom.ts";
 import { leftovers } from "./explain.ts";
 import type { Game } from "./game.ts";
@@ -178,6 +179,29 @@ function synthesizerWindow(game: Game, entity: Entity): Content {
   };
 }
 
+/** The game's condenser has no window: it is fed by an atmos pipe. This one stands in for that pipe. */
+function condenserWindow(game: Game, entity: Entity): Content {
+  const condenser = entity.condenser!;
+  const tank = entity.solution("tank");
+  const status = statusRow("Power", () => condenser.enabled, (on) => { condenser.enabled = on; });
+  const select = h("select", {
+    className: "wide", ariaLabel: "Gas in the pipe",
+    onchange: () => { condenser.gas = select.value || null; game.edits++; },
+  }, h("option", { value: "" }, "None"),
+    ...Object.entries(gases).sort(([, a], [, b]) => reagents[a.reagent].name.localeCompare(reagents[b.reagent].name)).map(([gas, { reagent }]) => h("option", { value: gas }, `${reagents[reagent].name} (${condensedPerSecond(entity, gas).toFixed(2)}u/s)`)));
+  const held = h("div");
+  return {
+    update: () => {
+      status.update();
+      if (document.activeElement !== select) select.value = condenser.gas ?? "";
+      const contents = tank.contents.map((q) => `${reagents[q.id].name} ${units(q.amount)}u`).join(", ");
+      held.textContent = `${units(tank.volume)}/${units(tank.maxVolume)}u${contents && `: ${contents}`}`;
+    },
+    body: h("div", { className: "stack" }, status.row, divider(), heading("Gas in the pipe"), select,
+      h("div", { className: "muted" }, `The sandbox has no atmos: the pipe holds ${PIPE_MOLES} mol of the gas and never runs out.`), divider(), held),
+  };
+}
+
 /** The game writes the label after the name, in brackets. */
 const pillName = ({ patch, label }: Pill): string => (patch ? "patch" : "pill") + (label ? ` (${label})` : "");
 
@@ -308,6 +332,7 @@ const WINDOWS: { has: (e: Entity) => unknown; title: string; size: [number, numb
   { has: (e) => e.filter ?? e.inline, title: "plumbing-filter-window-title", size: [350, 300], build: filterWindow },
   { has: (e) => e.reactor, title: "plumbing-reactor-window-title", size: [400, 450], build: reactorWindow },
   { has: (e) => e.synth, title: "plumbing-synthesizer-window-title", size: [300, 200], build: synthesizerWindow },
+  { has: (e) => e.condenser, title: "Condenser", size: [320, 260], build: condenserWindow },
   { has: (e) => e.press, title: "plumbing-pill-press-window-title", size: [430, 420], build: pressWindow },
   { has: (e) => e.maxPerReagent !== undefined, title: "plumbing-smart-dispenser-window-title", size: [640, 460], build: dispenserWindow },
 ];

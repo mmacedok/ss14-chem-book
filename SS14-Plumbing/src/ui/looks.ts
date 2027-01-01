@@ -23,6 +23,7 @@ const BODIES: Record<string, [string, string?]> = {
   PlumbingSynthesizer: ["machine/synthesizer"],
   PlumbingDisposal: ["machine/disposal", "machine/disposal_working"],
   PlumbingDrain: ["drain/icon"],
+  BaseGasCondenser: ["condenser/off", "condenser/on"],
 };
 const DEPTHS: Record<string, number> = { ThinPipe: -15, ThinPipeAlt1: -16, ThinPipeAlt2: -17, FloorObjects: -11 };
 export const DUCT_DEPTH = -15, PUDDLE_DEPTH = -10;
@@ -82,6 +83,15 @@ export function layersOf(entity: Entity, powered: boolean): Layer[] {
   const layers = [...connectorsOf(proto, turns, links), body];
   if (proto === "PlumbingSynthesizer" && entity.running) layers.push({ ...body, sprite: "machine/synthesizer_overlay" });
   if (proto === "PlumbingSmartDispenser" && powered) layers.push({ ...body, sprite: "dispenser/dispenser-unshaded" });
+  if (entity.condenser) {
+    const tank = entity.solution("tank");
+    layers.push({ ...body, sprite: "condenser/pipe" });
+    if (tank.volume > 0) {
+      const level = Math.max(1, Math.round((tank.volume / tank.maxVolume) * 7));
+      layers.push({ ...body, sprite: `condenser/fill-${level}`, color: tank.color() });
+    }
+    layers.push({ ...body, sprite: "condenser/trans" });
+  }
   if (proto === "PlumbingDrain" && entity.solution("drainBuffer").volume > 0) {
     layers.push({ ...body, sprite: "drain/fill-1", color: entity.solution("drainBuffer").color() });
   }

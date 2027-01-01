@@ -1,4 +1,5 @@
 /** What each machine does on its update. Ported from Content.Server/_Starlight/Plumbing/EntitySystems. */
+import { gases } from "./data.ts";
 import type { Entity } from "./entity.ts";
 import { fromDouble, fromInt, toFloat, type Cents } from "./fixed.ts";
 import type { Net } from "./nodes.ts";
@@ -229,6 +230,29 @@ function updateSynthesizer(entity: Entity, world: World): void {
   entity.running = buffer.volume > 0;
 }
 
+/** The sandbox's pipe behind a condenser always holds this much gas and never runs out. */
+export const PIPE_MOLES = 700;
+const REAGENT_PER_MOLE = 0.2137;
+const HEAT_SCALE = 8;
+
+/** GasCondenserSystem: its power draw cools some of the pipe's gas into the tank. The fuller the pipe, the slower. */
+export function condensedPerSecond(entity: Entity, gas: string): number {
+  const moles = entity.def.comps.ApcPowerReceiver!.powerLoad / (0.8 * PIPE_MOLES * gases[gas].heat / HEAT_SCALE);
+  return moles * REAGENT_PER_MOLE;
+}
+
+function updateCondenser(entity: Entity, world: World): void {
+  const { enabled, gas } = entity.condenser!;
+  const tank = entity.solution("tank");
+  entity.running = false;
+  if (!enabled || !world.powered || gas === null || tank.available <= 0) return;
+  const id = gases[gas].reagent;
+  const amount = addReagent(tank, id, Math.min(fromDouble(condensedPerSecond(entity, gas)), tank.available), world.watch(entity));
+  if (amount <= 0) return;
+  world.trace?.({ kind: "made", at: entity, id, amount });
+  entity.running = true;
+}
+
 /** One PlumbingDeviceUpdateEvent. */
 export function updateDevice(entity: Entity, world: World): void {
   if (entity.drain) entity.running = entity.solution("drainBuffer").volume > 0; // looked at before pulling
@@ -238,6 +262,7 @@ export function updateDevice(entity: Entity, world: World): void {
   if (entity.reactor) updateReactor(entity, world);
   if (entity.press) updatePress(entity, world);
   if (entity.synth) updateSynthesizer(entity, world);
+  if (entity.condenser) updateCondenser(entity, world);
 }
 
 const DRAIN_RANGE = 2.5;
