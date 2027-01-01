@@ -19,9 +19,12 @@ from PIL import Image, ImageChops
 
 import atmos_book
 import book
+import centrifuge
 import grinder
 import items
+import lab
 import plumbing
+import tide
 from chem import RESOURCES, load_containers, load_game_bundle, presses
 from facts import OTHER_SECTION, SECTIONS, Facts
 
@@ -29,6 +32,7 @@ DOCS = Path(__file__).resolve().parent.parent / "docs"
 DATA, IMG = DOCS / "data", DOCS / "img"
 TEXTURES = RESOURCES / "Textures"
 SIZES = list(range(5, 1201, 5))
+AIMS = (30, 60, 120, 240)  # The amounts to make at least, the ones chemists usually want.
 LABEL_LIMIT = 50  # The hand labeler refuses a longer paste.
 FOUND_SECTION = "Found, not mixed"
 COOKBOOK = "From the Antagonist's Cookbook"
@@ -39,6 +43,9 @@ VIEWS = (("auto", "Dispenser only", "Objects/Specific/Chemistry/beaker.rsi/beake
          ("kit", "Mixes", "Objects/Weapons/Grenades/grenade.rsi/icon.png"),
          ("made", "Items", "Objects/Materials/Sheets/other.rsi/plastic.png"),
          ("grind", "Grinder", "Structures/Machines/grinder.rsi/grinder_beaker_attached.png"),
+         ("spin", "Centrifuge", "Structures/Machines/Medical/centrifuge.rsi/base.png"),
+         ("hand", "Jug mixing", "Objects/Specific/Chemistry/jug.rsi/icon_empty.png"),
+         ("machine", "Machines", "Structures/Machines/mixer.rsi/mixer_empty.png"),
          ("extras", "Curiosities", "Objects/Power/light_bulb.rsi/normal.png"))
 
 _JOB = "Interface/Misc/job_icons.rsi/"
@@ -68,6 +75,22 @@ STYLES = {
     "Grinder": ("#3fb9a0", _JOB + "Chemist.png", ["Structures/Machines/grinder.rsi/grinder_beaker_attached.png",
                                                   _SIGN + "chem.png"]),
 }
+_SPUN = "Structures/Machines/Medical/centrifuge.rsi/base.png"
+STYLES |= {
+    "Centrifuge": ("#5cc8d7", _JOB + "Chemist.png", [_SPUN, "Objects/Specific/Chemistry/vial.rsi/vial.png"]),
+    centrifuge.BLOOD: ("#e05656", _JOB + "MedicalDoctor.png", ["Objects/Specific/Medical/medical.rsi/bloodpack.png", _SPUN]),
+    centrifuge.FOOD: ("#e0a93f", _JOB + "Chef.png", ["Objects/Specific/Hydroponics/banana.rsi/produce.png", _SPUN]),
+    centrifuge.FUEL: ("#fa7500", _JOB + "Chemist.png", ["Objects/Specific/Chemistry/jug.rsi/icon_empty.png", _SPUN]),
+}
+_PLUMBER = "_Starlight/Structures/Piping/Plumbing/plumbers.rsi/"
+STYLES |= {
+    lab.BY_HAND: ("#e0b04f", _JOB + "Chemist.png", ["Structures/Machines/mixer.rsi/mixer_empty.png"]),
+    lab.HEAT: ("#f08a5d", _JOB + "Chemist.png", ["Structures/Machines/hotplate.rsi/icon.png", _SPUN]),
+    lab.MAKE: ("#6fb1ff", _JOB + "StationEngineer.png", [_PLUMBER + "reaction_chamber.png", _PLUMBER + "synthesizer.png"]),
+    lab.MOVE: ("#8fd0c0", _JOB + "StationEngineer.png", [_PLUMBER + "tank.png"]),
+    "Machines": ("#e0b04f", _JOB + "Chemist.png", ["Structures/Machines/mixer.rsi/mixer_empty.png"]),
+    "Jug mixing": ("#8ec5ff", _JOB + "Chemist.png", ["Objects/Specific/Chemistry/jug.rsi/icon_empty.png"]),
+}
 _SAME_STYLE = {
     "Step by step": (FOUND_SECTION, "Materials", "Items", "Needs fuel, uranium or plasma", "Materials, soap and contraband",
                      "Machines and production", "Artifacts", "Slime extracts", "Tools and items"),
@@ -84,6 +107,8 @@ _SAME_STYLE = {
 }
 for _from, _titles in _SAME_STYLE.items():
     STYLES.update(dict.fromkeys(_titles, STYLES[_from]))
+
+UNNAMED = {"BloodChangeling": "Changeling blood"}  # The game gives this one no name.
 
 credits: dict[str, tuple[str, str]] = {}  # rsi folder: (licence, copyright)
 # From Tiles/attributions.yml: the floor in the plumbing pictures.
@@ -171,6 +196,7 @@ class Book:
 
     def name(self, reagent: str) -> str:
         name = self.solver.names.get(reagent, reagent)
+        name = UNNAMED.get(name, name)
         return name[:1].upper() + name[1:]
 
     def colour(self, reagent: str):
@@ -264,30 +290,47 @@ class Book:
             self.solved[key] = self.solver.solve(reagent, size)
         return self.solved[key]
 
-    def auto(self, reagent: str, size: int) -> dict:
-        if not (recipe := self.solve(reagent, size)):
-            return self.too_small(size)
-        self.made_units = recipe["yield"]
-        blocks = [{"note": words, "k": kind} for kind, words in self.requirements(recipe["adds"])]
-        blocks.append({"card": "Goes in, in this order", "rows": [self.row(r, a, True) for r, a in recipe["adds"]]})
-        return {"sub": f"{number(recipe['yield'])}u", "blocks": blocks}
+    def again(self, times: int, each) -> list[dict]:
+        """For an amount that one go of the recipe cannot make."""
+        return [{"note": f"Make this {'twice' if times == 2 else f'{times} times'}: {times} x {number(each)}u = "
+                         f"{number(each * times)}u. Keep each go in its own container.", "k": "alert"}] if times > 1 else []
 
-    def book(self, reagent: str, size: int, reaction: dict | None = None) -> dict:
-        guide = book.guide(self.solver, [(reagent, 1)], size, reaction)
+    def auto(self, reagent: str, size: int, aim: int = 0) -> dict:
+        times, recipe = self.at_least(reagent, aim) if aim else (1, self.solve(reagent, size))
+        if not recipe:
+            return self.too_small(size)
+        self.made_units = recipe["yield"] * times
+        blocks = self.again(times, recipe["yield"])
+        blocks += [{"note": words, "k": kind} for kind, words in self.requirements(recipe["adds"])]
+        blocks.append({"card": "Goes in, in this order", "rows": [self.row(r, a, True) for r, a in recipe["adds"]]})
+        return {"sub": f"{number(self.made_units)}u", "blocks": blocks}
+
+    def at_least(self, reagent: str, aim: int) -> tuple[int, dict]:
+        """The smallest batch that makes the amount or more, or two goes of half of it if that wastes much less."""
+        key = reagent, -aim
+        if key not in self.solved:
+            one, half = (self.solver.at_least(reagent, amount, SIZES[-1]) for amount in (aim, math.ceil(aim / 2)))
+            self.solved[key] = (2, half) if one["yield"] * 4 > aim * 5 and half["yield"] * 2 == aim else (1, one)
+        return self.solved[key]
+
+    def book(self, reagent: str, size: int, reaction: dict | None = None, aim: int = 0) -> dict:
+        guide, times = (book.at_least(self.solver, reagent, aim, SIZES[-1], reaction) if aim
+                        else (book.guide(self.solver, [(reagent, 1)], size, reaction), 1))
         if guide["size"] <= 0:
             return self.too_small(size)
-        self.made_units = guide["size"]
-        return {"sub": f"{number(guide['size'])}u in {plural(len(guide['steps']), 'step')}", "blocks": self.guide(guide)}
+        self.made_units = guide["size"] * times
+        return {"sub": f"{number(self.made_units)}u in {plural(len(guide['steps']), 'step')}",
+                "blocks": self.again(times, guide["size"]) + self.guide(guide)}
 
-    def made(self, reaction: str, size: int) -> dict:
-        if not (guide := book.craft(self.solver, reaction, size)):
+    def made(self, reaction: str, size: int, aim: int = 0) -> dict:
+        if not (guide := book.craft(self.solver, reaction, SIZES[-1] if aim else size, aim)):
             return self.too_small(size, "for one batch")
-        self.made_units = size
+        size = self.made_units = guide["size"] if aim else size
         batches = guide["steps"][-1]["batches"]
         blocks = self.guide(guide)
         last = next(b for b in blocks if "steps" in b)["steps"][-1]
         last["title"] = items.MADE[reaction]
-        return {"sub": f"{plural(batches, 'batch', 'batches')} in {size}u", "blocks": blocks}
+        return {"sub": f"{plural(batches, 'batch', 'batches')} in {number(size)}u", "blocks": blocks}
 
     def kit(self, name: str, size: int) -> dict:
         kit = self.kits[name]
@@ -366,13 +409,19 @@ class Book:
         others = self.recipes(key)[1:] if view in ("auto", "book") else []
         for reaction in (None, *others):
             kept: dict[str, int] = {}
-            at, yields = [], []
+            at, yields, aims = [], [], []
             for size in SIZES:
                 self.made_units = 0
                 page = self.book(key, size, reaction) if reaction else getattr(self, view)(key, size)
                 at.append(kept.setdefault(json.dumps(page, separators=(",", ":")), len(kept)))
                 yields.append(float(number(self.made_units)))
-            rest = json.dumps({"at": at, "yields": yields, "ratio": self.ratio(view, key, reaction)},
+            for aim in AIMS:
+                page = (self.kit(key, aim) if view == "kit" else self.book(key, aim, reaction, aim) if view == "book" or reaction
+                        else getattr(self, view)(key, aim, aim))
+                if self.made_units < aim:
+                    raise ValueError(f"{key}: {number(self.made_units)}u is less than the {aim}u asked for")
+                aims.append(kept.setdefault(json.dumps(page, separators=(",", ":")), len(kept)))
+            rest = json.dumps({"at": at, "yields": yields, "aims": aims, "ratio": self.ratio(view, key, reaction)},
                               separators=(",", ":"))
             name = f"{view}-{slug(key)}" + (f".{slug(reaction['id'])}" if reaction else "")
             (DATA / "pages" / f"{name}.json").write_text(
@@ -383,7 +432,7 @@ class Book:
         page = {"sub": "Found, not mixed",
                 "blocks": [{"card": "Where to get it", "rows": [], "text": self.source(reagent)}]}
         (DATA / "pages" / f"book-{slug(reagent)}.json").write_text(json.dumps(
-            {"at": [0] * len(SIZES), "yields": [0] * len(SIZES), "ratio": page, "pages": [page]},
+            {"at": [0] * len(SIZES), "yields": [0] * len(SIZES), "aims": [0] * len(AIMS), "ratio": page, "pages": [page]},
             separators=(",", ":")), encoding="utf-8")
 
     def builds(self) -> dict:
@@ -448,6 +497,7 @@ class Book:
         if view == "auto":
             recipes = [self.solve(key, size) for size in SIZES]
             made["yields"] = [float(number(r["yield"])) if r else 0 for r in recipes]
+            made["aims"] = [float(number(recipe["yield"] * times)) for times, recipe in (self.at_least(key, a) for a in AIMS)]
         made["ink"] = readable(colour)
         if hidden:
             made["hidden"] = True
@@ -511,6 +561,9 @@ def main() -> None:
         if view != "plumbing":
             guide.pages(view, key)
     (DATA / "plumbing.json").write_text(json.dumps(guide.builds(), separators=(",", ":")), encoding="utf-8")
+
+    spun = centrifuge.load_centrifuge(guide.solver, guide.name)
+    guide.wanted.update(r for recipe in spun for r in (*(k for k, _ in recipe["need"]), *recipe["with"]))
 
     # A page may list a chemical that has no tile: it gets a page of its own, and so on down.
     done = {key for view, key in listed if view in ("auto", "book")}
@@ -580,6 +633,30 @@ def main() -> None:
         grinder_data[item["id"]] = data_row
     (DATA / "grinder.json").write_text(json.dumps(grinder_data, separators=(",", ":")), encoding="utf-8")
 
+    spin_data = {}
+    for recipe in spun:
+        made = [r for r, _ in recipe["products"]]
+        guide.wanted.update(made)
+        names = ", ".join(guide.name(r) for r in made)
+        entries.append({
+            "v": "spin", "k": recipe["id"], "id": slug(recipe["id"]), "name": recipe["name"], "section": recipe["section"],
+            "under": names, "about": [names, " ".join((*made, *(r for r, _ in recipe["need"]))), "centrifuge spin", recipe["section"]],
+            "img": beakers(guide.colour(recipe["main"])), "ink": readable(guide.colour(recipe["main"]))})
+        row = spin_data[recipe["id"]] = {k: recipe[k] for k in ("need", "products", "vials")}
+        for vial in row["vials"].values():
+            vial.pop("went")
+        if recipe["with"]:
+            row["with"] = recipe["with"]
+        if centrifuge.DROPS in recipe["effects"]:
+            row["drops"] = [items.MADE[recipe["id"]], f"#/made/{slug(recipe['id'])}", sprite(TEXTURES / items.PICTURES[recipe["id"]])]
+        if "Explosion" in recipe["effects"]:
+            row["bang"] = True
+    (DATA / "centrifuge.json").write_text(json.dumps(spin_data, separators=(",", ":")), encoding="utf-8")
+    machine, vial = TEXTURES / "Structures/Machines/Medical/centrifuge.rsi", TEXTURES / "Objects/Specific/Chemistry/vial.rsi"
+    for part in (machine / "base-spinning.png", vial / "icon_open.png", *(vial / f"fill-{n}.png" for n in range(1, 7))):
+        credit(part)
+        shutil.copy(part, IMG / f"{part.parent.stem}-{part.name}")  # Whole: the page lays them over each other.
+
     # Build Atmos reference data after hidden/found Chem recipe loops so gas reagents
     # enter index["reagents"] without pulling extra Chem pages.
     atmos = atmos_book.load_atmos(RESOURCES, sprite_fn=sprite, lessons_path=DOCS / "atmos/lessons.json")
@@ -599,23 +676,33 @@ def main() -> None:
             guide.wanted.add(reagent_id)
     (DATA / "atmos.json").write_text(json.dumps(atmos, separators=(",", ":")), encoding="utf-8")
 
+    tiles, machines = lab.load_lab(RESOURCES, guide, sprite, slug)
+    entries += tiles
+    (DATA / "machines.json").write_text(json.dumps({"pages": machines, "stock": lab.stock(RESOURCES)}, separators=(",", ":")), encoding="utf-8")
+
+    den = tide.load_tide(RESOURCES, guide, beakers, sprite, readable, slug, IMG, credit)
+    (DATA / "tide.json").write_text(json.dumps(den, separators=(",", ":")), encoding="utf-8")  # Loaded only when it is opened.
+
     containers = [{"name": c["name"], "size": c["size"], "img": sprite(c["sprite"])} for c in load_containers()]
     styles = {title: {"colour": colour, "badge": sprite(TEXTURES / badge),
                       "decor": [sprite(TEXTURES / d) for d in decor]}
               for title, (colour, badge, decor) in STYLES.items()}
     index = {
         "sizes": SIZES,
+        "aims": AIMS,
         "version": version(),
         "containers": containers,
         "views": [{"v": v, "name": name, "img": sprite(TEXTURES / path)} for v, name, path in VIEWS],
         "order": {"auto": list(SECTIONS.values()) + [OTHER_SECTION], "book": [*SECTIONS.values(), OTHER_SECTION, FOUND_SECTION],
                   "plumbing": [plumbing.BLUEPRINTS, *SECTIONS.values(), OTHER_SECTION, plumbing.SECTION],
-                  "kit": [COOKBOOK], "made": list(items.SECTIONS), "grind": grinder.SECTIONS},
+                  "kit": [COOKBOOK], "made": list(items.SECTIONS), "grind": grinder.SECTIONS, "spin": centrifuge.SECTIONS,
+                  "machine": lab.SECTIONS, "hand": [*SECTIONS.values(), OTHER_SECTION]},
         "styles": styles,
         "reagents": {r: [guide.name(r), readable(guide.colour(r)), beakers(guide.colour(r))]
                      for r in sorted(guide.wanted)},
         "entries": entries,
         "extras": guide.extras(entries),
+        "tide": [len(den["good"]), len(den["rest"])],
         "lessons": json.loads((DOCS / "build/lessons.json").read_text(encoding="utf-8")),  # From gen/sandbox.py.
     }
     (DATA / "index.json").write_text(json.dumps(index, separators=(",", ":")), encoding="utf-8")

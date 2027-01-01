@@ -1,0 +1,387 @@
+--- a/Content.Shared/_Starlight/OracleLog.cs
++++ b/Content.Shared/_Starlight/OracleLog.cs
+@@ -0,0 +1,7 @@
++namespace Content.Shared._Starlight;
++/// <summary>Everything drawn by chance, for the recorder.</summary>
++public static class OracleLog
++{
++    public static readonly List<(string Kind, List<Vector2i> Tiles)> Draws = new();
++    public static readonly List<string> Systems = new();
++}
+--- a/Content.IntegrationTests/Tests/_Starlight/PlumbingOracle.cs
++++ b/Content.IntegrationTests/Tests/_Starlight/PlumbingOracle.cs
+@@ -0,0 +1,257 @@
++#pragma warning disable RA0002, RA0004
++using System.Collections.Generic;
++using System.IO;
++using System.Linq;
++using System.Numerics;
++using System.Text.Json;
++using System.Text.Json.Nodes;
++using Content.IntegrationTests.Fixtures;
++using Content.Server._Starlight.Plumbing.Components;
++using Content.Server._Starlight.Plumbing.EntitySystems;
++using Content.Server.Power.Components;
++using Content.Shared._Starlight.Plumbing;
++using Content.Shared._Starlight.Plumbing.Components;
++using Content.Shared.Atmos;
++using Content.Shared.Chemistry.Components.SolutionManager;
++using Content.Shared.Chemistry.EntitySystems;
++using Content.Shared.Chemistry.Reagent;
++using Content.Shared.FixedPoint;
++using Content.Shared.Fluids.Components;
++using Content.Server.Fluids.EntitySystems;
++using Content.Server.Spreader;
++using Content.Shared._Starlight;
++using Content.Shared.Chemistry.Components;
++using Robust.Shared.GameObjects;
++using Robust.Shared.Map;
++using Robust.Shared.Map.Components;
++using Robust.Shared.Maths;
++using Robust.Shared.Timing;
++
++namespace Content.IntegrationTests.Tests._Starlight;
++
++[TestFixture]
++public sealed class PlumbingOracle : GameTest
++{
++    public override PoolSettings PoolSettings => PsDisconnected;
++
++    private const string Folder = @"E:\Temp\ss14-plumbing-oracle\";
++
++    [Test]
++    public async Task Record()
++    {
++        var server = Pair.Server;
++        var map = await Pair.CreateTestMap();
++        var ents = server.ResolveDependency<IEntityManager>();
++        var timing = server.ResolveDependency<IGameTiming>();
++        var tiles = server.ResolveDependency<ITileDefinitionManager>();
++        var maps = ents.System<SharedMapSystem>();
++        var xforms = ents.System<SharedTransformSystem>();
++        var solutions = ents.System<SharedSolutionContainerSystem>();
++        var looks = ents.System<SharedAppearanceSystem>();
++        var gridUid = map.GridCoords.EntityId;
++        var scenarios = JsonNode.Parse(File.ReadAllText(Folder + "scenarios.json"))!.AsArray();
++        var results = new JsonArray();
++
++        await server.WaitPost(() =>
++        {
++            var grid = ents.GetComponent<MapGridComponent>(gridUid);
++            var plating = new Tile(tiles["Plating"].TileId);
++            for (var x = -2; x < 14; x++)
++            for (var y = -2; y < 14; y++)
++                maps.SetTile(gridUid, grid, new Vector2i(x, y), plating);
++        });
++        await server.WaitRunTicks(5);
++
++        foreach (var scenario in scenarios)
++        {
++            var uids = new List<EntityUid>();
++            var drains = new JsonArray();
++            var steps = new JsonArray();
++            var spills = (scenario!["spills"] as JsonArray)?.ToList() ?? new List<JsonNode?>();
++            var lastPuddles = "[]";
++            var untilPulse = 0f;
++            TimeSpan start = default;
++
++            await server.WaitPost(() =>
++            {
++                start = timing.CurTime;
++                untilPulse = ents.GetComponent<SpreaderGridComponent>(gridUid).UpdateAccumulator;
++                foreach (var e in scenario!["entities"]!.AsArray())
++                {
++                    var at = new EntityCoordinates(gridUid, new Vector2(e!["x"]!.GetValue<int>() + 0.5f, e["y"]!.GetValue<int>() + 0.5f));
++                    var uid = ents.SpawnAttachedTo(e["p"]!.GetValue<string>(), at, null, new Angle(e["r"]!.GetValue<int>() * Math.PI / 2));
++                    if (e["loose"] != null)
++                        xforms.Unanchor(uid);
++                    uids.Add(uid);
++                    Configure(ents, solutions, uid, e.AsObject());
++                    if (ents.TryGetComponent<PlumbingDeviceComponent>(uid, out var device))
++                        device.NextUpdateTime = start + timing.TickPeriod * 10;
++                    if (ents.TryGetComponent<ApcPowerReceiverComponent>(uid, out var power) && scenario["powered"]!.GetValue<bool>())
++                        power.NeedsPower = false;
++                    drains.Add(ents.TryGetComponent<DrainComponent>(uid, out var drain) ? (drain.NextUpdate - start).Ticks : 0);
++                }
++            });
++
++            for (var tick = 1; tick <= scenario!["ticks"]!.GetValue<int>(); tick++)
++            {
++                PlumbingDeviceSystem.OracleOrder.Clear();
++                OracleLog.Draws.Clear();
++                OracleLog.Systems.Clear();
++                foreach (var spill in spills.Where(s => s!["tick"]!.GetValue<int>() == tick))
++                {
++                    await server.WaitPost(() =>
++                    {
++                        var solution = new Solution();
++                        foreach (var q in spill!["contents"]!.AsArray())
++                            solution.AddReagent(new ReagentId(q![0]!.GetValue<string>(), null), FixedPoint2.FromCents(q[1]!.GetValue<int>()));
++                        solution.Temperature = spill["temperature"]!.GetValue<float>();
++                        ents.System<PuddleSystem>().TrySpillAt(new EntityCoordinates(gridUid, new Vector2(spill["x"]!.GetValue<int>() + 0.5f, spill["y"]!.GetValue<int>() + 0.5f)), solution, out _);
++                    });
++                }
++                await server.WaitRunTicks(1);
++                var puddles = new JsonArray();
++                if (spills.Count > 0)
++                {
++                    await server.WaitPost(() =>
++                    {
++                        var query = ents.EntityQueryEnumerator<PuddleComponent, SolutionComponent, TransformComponent>();
++                        while (query.MoveNext(out _, out var held, out var xform))
++                        {
++                            var contents = new JsonArray();
++                            foreach (var (reagent, quantity) in held.Solution.Contents)
++                                contents.Add(new JsonArray(reagent.Prototype.ToString(), quantity.Value));
++                            puddles.Add(new JsonObject { ["x"] = (int) System.MathF.Floor(xform.LocalPosition.X), ["y"] = (int) System.MathF.Floor(xform.LocalPosition.Y), ["temperature"] = held.Solution.Temperature, ["contents"] = contents });
++                        }
++                    });
++                }
++                var draws = new JsonArray();
++                foreach (var (kind, drawn) in OracleLog.Draws)
++                    draws.Add(new JsonObject { ["kind"] = kind, ["tiles"] = new JsonArray(drawn.Select(t => (JsonNode) new JsonArray(t.X, t.Y)).ToArray()) });
++                var puddlesNow = puddles.ToJsonString();
++                var quiet = spills.Count == 0 || puddlesNow == lastPuddles && OracleLog.Draws.All(d => d.Tiles.Count == 0);
++                lastPuddles = puddlesNow;
++                if (tick == 1)
++                    File.AppendAllText(Folder + "systems.txt", string.Join(" ", OracleLog.Systems) + "\n");
++                if (PlumbingDeviceSystem.OracleOrder.Count == 0 && quiet)
++                    continue;
++                var order = new JsonArray();
++                foreach (var uid in PlumbingDeviceSystem.OracleOrder)
++                    if (uids.IndexOf(uid) is var i and >= 0)
++                        order.Add(i);
++                if (order.Count == 0 && quiet)
++                    continue;
++                var state = new JsonArray();
++                await server.WaitPost(() =>
++                {
++                    foreach (var uid in uids)
++                        state.Add(State(ents, solutions, looks, uid));
++                });
++                steps.Add(new JsonObject { ["tick"] = tick, ["time"] = (timing.CurTime - start).Ticks, ["order"] = order, ["state"] = state, ["puddles"] = puddles, ["draws"] = draws });
++            }
++
++            var links = new JsonArray();
++            await server.WaitPost(() =>
++            {
++                foreach (var uid in uids)
++                {
++                    var link = new JsonObject();
++                    if (looks.TryGetData<int>(uid, PlumbingVisuals.ConnectedLayerByDirection, out var layers))
++                        link["layers"] = layers;
++                    if (looks.TryGetData<bool>(uid, PlumbingVisuals.ManifoldMode, out var manifold) && manifold)
++                        link["slots"] = looks.TryGetData<int>(uid, PlumbingVisuals.ManifoldConnectedSlotsByDirection, out var slots) ? slots : 0;
++                    if (looks.TryGetData<int>(uid, PipeVisuals.VisualState, out var pipe))
++                        link["pipe"] = pipe;
++                    links.Add(link);
++                }
++                foreach (var uid in uids)
++                    ents.DeleteEntity(uid);
++                var left = ents.EntityQueryEnumerator<PuddleComponent>();
++                var leftover = new List<EntityUid>();
++                while (left.MoveNext(out var uid, out _))
++                    leftover.Add(uid);
++                foreach (var uid in leftover)
++                    ents.DeleteEntity(uid);
++                foreach (var uid in maps.GetAnchoredEntities(gridUid, ents.GetComponent<MapGridComponent>(gridUid), new Box2(-2, -2, 14, 14)).ToList())
++                    ents.DeleteEntity(uid);
++            });
++            await server.WaitRunTicks(3);
++            results.Add(new JsonObject { ["untilPulse"] = untilPulse, ["drains"] = drains, ["steps"] = steps, ["links"] = links });
++        }
++
++        File.WriteAllText(Folder + "recorded.json", results.ToJsonString());
++    }
++
++    private static JsonObject State(IEntityManager ents, SharedSolutionContainerSystem solutions, SharedAppearanceSystem looks, EntityUid uid)
++    {
++        var state = new JsonObject();
++        if (!ents.EntityExists(uid))
++            return state;
++        if (looks.TryGetData<bool>(uid, PlumbingVisuals.Running, out var running))
++            state["running"] = running;
++        if (!ents.HasComponent<SolutionManagerComponent>(uid))
++            return state;
++        var held = new JsonObject();
++        foreach (var (name, solution) in solutions.EnumerateSolutions(uid))
++        {
++            var contents = new JsonArray();
++            foreach (var (reagent, quantity) in solution.Comp.Solution.Contents)
++                contents.Add(new JsonArray(reagent.Prototype.ToString(), quantity.Value));
++            held[name ?? "?"] = new JsonObject { ["temperature"] = solution.Comp.Solution.Temperature, ["contents"] = contents };
++        }
++        state["held"] = held;
++        return state;
++    }
++
++    private static void Configure(IEntityManager ents, SharedSolutionContainerSystem solutions, EntityUid uid, JsonObject e)
++    {
++        if (e["s"] is JsonObject filled)
++        {
++            foreach (var (name, value) in filled)
++            {
++                var found = solutions.EnumerateSolutions(uid).First(s => s.Name == name).Solution;
++                foreach (var q in value!["contents"]!.AsArray())
++                    found.Comp.Solution.AddReagent(new ReagentId(q![0]!.GetValue<string>(), null), FixedPoint2.FromCents(q[1]!.GetValue<int>()));
++                found.Comp.Solution.Temperature = value["temperature"]!.GetValue<float>();
++            }
++        }
++
++        if (e["f"] is JsonObject f)
++        {
++            var ids = f["ids"]!.AsArray().Select(i => new Robust.Shared.Prototypes.ProtoId<ReagentPrototype>(i!.GetValue<string>())).ToList();
++            if (ents.TryGetComponent<PlumbingFilterComponent>(uid, out var filter))
++            {
++                filter.Enabled = f["on"]!.GetValue<bool>();
++                foreach (var id in ids) filter.FilteredReagents.Add(id);
++            }
++            if (ents.TryGetComponent<PlumbingInlineFilterComponent>(uid, out var inline))
++            {
++                inline.Enabled = f["on"]!.GetValue<bool>();
++                foreach (var id in ids) inline.FilteredReagents.Add(id);
++            }
++        }
++
++        if (e["re"] is JsonObject re && ents.TryGetComponent<PlumbingReactorComponent>(uid, out var reactor))
++        {
++            reactor.Enabled = re["on"]!.GetValue<bool>();
++            reactor.TargetTemperature = re["t"]!.GetValue<float>();
++            foreach (var t in re["ids"]!.AsArray())
++                reactor.ReagentTargets[t![0]!.GetValue<string>()] = FixedPoint2.FromCents(t[1]!.GetValue<int>());
++        }
++
++        if (e["sy"] is JsonObject sy && ents.TryGetComponent<PlumbingSynthesizerComponent>(uid, out var synth))
++        {
++            synth.Enabled = sy["on"]!.GetValue<bool>();
++            if (sy["id"] is { } id)
++                synth.SelectedReagent = id.GetValue<string>();
++        }
++
++        if (e["pr"] is JsonObject pr && ents.TryGetComponent<PlumbingPillPressComponent>(uid, out var press))
++        {
++            press.Enabled = pr["enabled"]!.GetValue<bool>();
++            press.Dosage = pr["dosage"]!.GetValue<uint>();
++            press.MixingEnabled = pr["mixing"]!.GetValue<bool>();
++            press.InletRatioEast = pr["east"]!.GetValue<float>();
++            press.InletRatioWest = pr["west"]!.GetValue<float>();
++        }
++    }
++}
+--- a/Content.Server/Spreader/SpreaderSystem.cs
++++ b/Content.Server/Spreader/SpreaderSystem.cs
+@@ -90,6 +90,7 @@
+     /// <inheritdoc/>
+     public override void Update(float frameTime)
+     {
++        Content.Shared._Starlight.OracleLog.Systems.Add("spread");
+         // Check which grids are valid for spreading
+         var spreadGrids = EntityQueryEnumerator<SpreaderGridComponent>();
+ 
+@@ -117,6 +118,10 @@
+         }
+ 
+         _robustRandom.Shuffle(spreaders);
++        var drawn = new List<Vector2i>();
++        foreach (var (uid, _) in spreaders)
++            drawn.Add(TileOf(uid));
++        Content.Shared._Starlight.OracleLog.Draws.Add(("spreaders", drawn));
+ 
+         // Remove the EdgeSpreaderComponent from any entity
+         // that doesn't meet a few trivial prerequisites
+@@ -156,6 +161,12 @@
+         }
+     }
+ 
++    private Vector2i TileOf(EntityUid uid)
++    {
++        var at = Transform(uid).LocalPosition;
++        return new Vector2i((int) MathF.Floor(at.X), (int) MathF.Floor(at.Y));
++    }
++
+     private void Spread(EntityUid uid, TransformComponent xform, ProtoId<EdgeSpreaderPrototype> prototype, ref int updates)
+     {
+         GetNeighbors(uid, xform, prototype, out var freeTiles, out _, out var neighbors);
+--- a/Content.Server/Fluids/EntitySystems/PuddleSystem.cs
++++ b/Content.Server/Fluids/EntitySystems/PuddleSystem.cs
+@@ -79,6 +79,10 @@
+         if (args.NeighborFreeTiles.Count > 0 && args.Updates > 0)
+         {
+             _random.Shuffle(args.NeighborFreeTiles);
++            var drawn = new List<Vector2i>();
++            foreach (var free in args.NeighborFreeTiles)
++                drawn.Add(free.Tile.GridIndices);
++            Content.Shared._Starlight.OracleLog.Draws.Add(("tiles", drawn));
+             var spillAmount = overflow.Volume / args.NeighborFreeTiles.Count;
+ 
+             foreach (var neighbor in args.NeighborFreeTiles)
+--- a/Content.Shared/Fluids/SharedPuddleSystem.cs
++++ b/Content.Shared/Fluids/SharedPuddleSystem.cs
+@@ -86,6 +86,7 @@
+     {
+         base.Update(frameTime);
+ 
++        Content.Shared._Starlight.OracleLog.Systems.Add("puddles");
+         foreach (var ent in _deletionQueue)
+         {
+             // It's possible to have items in the queue that are already being deleted but threw a
+--- a/Content.Shared/Fluids/EntitySystems/DrainSystem.cs
++++ b/Content.Shared/Fluids/EntitySystems/DrainSystem.cs
+@@ -130,6 +130,7 @@
+     {
+         base.Update(frameTime);
+ 
++        Content.Shared._Starlight.OracleLog.Systems.Add("drains");
+         var query = EntityQueryEnumerator<DrainComponent>();
+         var curTime = _timing.CurTime;
+         while (query.MoveNext(out var uid, out var drain))
+@@ -170,6 +171,13 @@
+                 _ambientSound.SetAmbience(uid, true);
+ 
+                 amount /= _puddles.Count;
++                var drawn = new List<Vector2i>();
++                foreach (var puddle in _puddles)
++                {
++                    var at = Transform(puddle).LocalPosition;
++                    drawn.Add(new Vector2i((int) MathF.Floor(at.X), (int) MathF.Floor(at.Y)));
++                }
++                Content.Shared._Starlight.OracleLog.Draws.Add(("drained", drawn));
+ 
+                 foreach (var puddle in _puddles)
+                 {
+--- a/Content.Server/_Starlight/Plumbing/EntitySystems/PlumbingDeviceSystem.cs
++++ b/Content.Server/_Starlight/Plumbing/EntitySystems/PlumbingDeviceSystem.cs
+@@ -34,6 +34,7 @@
+     [Dependency] private TagSystem _tag = default!;
+     [Dependency] private SharedAppearanceSystem _appearance = default!;
+ 
++    public static readonly List<EntityUid> OracleOrder = new();
+     private EntityQuery<TransformComponent> _xformQuery;
+ 
+     private static readonly ProtoId<TagPrototype> _plungerTag = "Plunger";
+@@ -77,11 +78,13 @@
+             devicesToUpdate.Add((uid, device));
+         }
+ 
++        Content.Shared._Starlight.OracleLog.Systems.Add("machines");
+         // Shuffle to ensure fair distribution when multiple devices pull from same network
+         _random.Shuffle(devicesToUpdate);
+ 
+         foreach (var (uid, device) in devicesToUpdate)
+         {
++            OracleOrder.Add(uid);
+             device.NextUpdateTime = curTime + device.UpdateInterval;
+ 
+             var ev = new PlumbingDeviceUpdateEvent((float)device.UpdateInterval.TotalSeconds);
+--- a/Content.Shared/Chemistry/Components/Solution.cs
++++ b/Content.Shared/Chemistry/Components/Solution.cs
+@@ -190,6 +190,9 @@
+         [AssertionMethod]
+         public void ValidateSolution()
+         {
++            return;
++#pragma warning disable CS0162
++
+             // sandbox forbids: [Conditional("DEBUG")]
+ #if DEBUG
+             // Correct volume

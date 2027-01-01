@@ -5,26 +5,25 @@ const LABEL_LIMIT = 50; // The hand labeler refuses a longer paste.
 const INBOX = "https://cheat-chem-feedback.pages.dev/messages";
 const BUILDS = "https://cheat-chem-feedback.pages.dev/builds";
 const NOT_POSSIBLE = "Not possible with plumbing"; // The section of what no plumbing machine can make.
-const AIMS = [30, 60, 120, 240]; // The amounts chemists usually make.
 
 const esc = (words) => String(words).replace(/[&<>"]/g,
     (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
 const sizeIndex = (data, size) => Math.max(0, Math.min(data.sizes.length - 1, Math.floor(size / 5) - 1));
 
-/** The size to show: the container's, or the one that makes the closest to the amount asked for. */
-function shownIndex(data, state, yields) {
-    if (!state.aim) return sizeIndex(data, state.size);
-    const off = (i) => Math.abs(yields[i] - state.aim);
-    return yields.reduce((best, _, i) => (off(i) < off(best) ? i : best), 0);
-}
+/** What to show from a list with one thing for each container size and another for each amount to make. Those make the
+ *  amount or more, never less. */
+const shownAt = (data, state, bySize, byAim) => (state.aim ? byAim[Math.max(0, data.aims.indexOf(state.aim))]
+    : bySize[sizeIndex(data, state.size)]);
 
-const pageFor = (data, state, file) => (state.ratio ? file.ratio
-    : file.pages[file.at[shownIndex(data, state, file.yields)]]);
+const pageFor = (data, state, file) => (state.ratio ? file.ratio : file.pages[shownAt(data, state, file.at, file.aims)]);
 
 /** What a report says about where the reader was. */
 function feedbackContext(data, state, entry) {
-    const amount = state.ratio ? "ratios" : state.aim ? `make ${state.aim}u` : `${state.size}u container`;
+    const amount = state.ratio ? "ratios" : state.aim ? `make at least ${state.aim}u` : `${state.size}u container`;
+    if (state.dept === "tide") {
+        return `Graytider's chem${state.tideId ? `: ${state.tideId}` : ""}\nGame files: ${data.version.date} (${data.version.commit})`;
+    }
     if (state.dept === "atmos") {
         const tab = ATMOS_TABS.find(([id]) => id === state.atmosView);
         return `Atmos: ${state.atmosItem ? state.atmosItem.name : tab[1]}\n`
@@ -38,6 +37,9 @@ function feedbackContext(data, state, entry) {
 /** A blueprint's address is a number with a bit for each medicine it makes, so any pick has a page and a link. */
 const find = (data, view, id) => (view === "blueprint" ? blueprintEntry(data, id)
     : data.entries.find((e) => e.v === view && e.id === id));
+
+/** Everything the dispenser makes in one beaker can be poured by hand too: the same recipes, listed once more. */
+const withJugs = (data) => ({ ...data, entries: [...data.entries, ...data.entries.filter((e) => e.v === "auto").map((e) => ({ ...e, v: "hand", variants: undefined }))] });
 
 /** The page that tells how to make a reagent, if there is one. */
 const pageOf = (data, reagent) => data.entries.find((e) => e.k === reagent && e.v === "auto")
@@ -71,7 +73,8 @@ function sections(data, state) {
     const wanted = state.search.trim().toLowerCase();
     if (wanted) {
         const all = [...blueprints, ...byName];
-        return data.views.map((view) => [view.name, all.filter((e) => (e.v === "blueprint" ? "plumbing" : e.v) === view.v && rank(e, wanted) !== null)
+        // Jug recipes are the dispenser's, so they only come up in their own tab.
+        return data.views.filter((view) => (view.v === "hand") === (state.view === "hand")).map((view) => [view.name, all.filter((e) => (e.v === "blueprint" ? "plumbing" : e.v) === view.v && rank(e, wanted) !== null)
             .sort((a, b) => rank(a, wanted) - rank(b, wanted))]).filter(([, found]) => found.length);
     }
     const mine = [...(state.view === "plumbing" ? blueprints : []), ...byName.filter((e) => e.v === state.view)];
@@ -92,7 +95,7 @@ function banner(data, title, count, open) {
 function tile(data, state, e) {
     let side = "", small = false;
     if (e.yields && !state.ratio) {
-        const made = e.yields[shownIndex(data, state, e.yields)];
+        const made = shownAt(data, state, e.yields, e.aims);
         side = made ? made + "u" : "too small";
         small = !made;
     } else if (e.v === "grind" && e.yield) {
@@ -100,7 +103,7 @@ function tile(data, state, e) {
     }
     const on = state.page === e.v + "/" + e.id ? " on" : "";
     return `<a class="tile${on}${small ? " small" : ""}" style="--c:${e.ink}" href="#/${e.v}/${e.id}" `
-        + `title="${esc(e.desc || e.under)}"><span class="icon"><img src="${e.img}" alt=""></span>`
+        + `title="${esc(e.desc || e.under)}"><span class="icon"><img src="${e.img}" alt="" loading="lazy"></span>`
         + `<span class="words"><b>${esc(e.name)}</b><small>${esc(e.under)}</small></span>`
         + `<span class="side">${side}</span></a>`;
 }
@@ -172,7 +175,15 @@ function stepCard(data, state, entry, step, number) {
 }
 
 function renderBlock(data, state, entry, block) {
+    if (block.raw) return block.raw;
     if (block.build) return buildCard(data, block);
+    if (block.spin) return spinPicture(block.spin);
+    if (block.vials) return vialsCard(data, block);
+    if (block.drops) {
+        const { name, href, img, count } = block.drops;
+        return `<div class="card"><div class="head">Drops</div><div class="row" style="--c:var(--gold)"><img src="${img}" alt="">`
+            + `<a class="name" href="${href}">${esc(name)}</a><span class="qty">${count}</span></div></div>`;
+    }
     if (block.sandbox) return '<button class="main" data-sandbox>Try it in the sandbox</button>';
     if ("pick" in block) return pickCard(data, block.pick);
     if (block.list) {
@@ -383,6 +394,163 @@ function grinderPage(data, state, entry) {
     const sub = totals.length === 1 ? `${totals[0][0]} — ${totals[0][1]} each`
         : totals.map(([label, qty]) => `${label} ${qty}`).join(" · ");
     return { sub, blocks };
+}
+
+/** What goes in a vial, the centrifuge, and what comes out. With an amount to make, how many vials each result takes. */
+function spinPage(data, state, entry) {
+    const recipe = data.centrifuge[entry.k];
+    const parts = (list) => list.map(([r, a]) => [r, `${a} part${a === 1 ? "" : "s"}`]);
+    const blocks = [], catalysts = recipe.with || [];
+    if (recipe.bang) blocks.push({ note: "It explodes when the spin ends. Stand clear, and keep it out of a busy lab.", k: "alert" });
+    if (state.ratio) {
+        blocks.push({ card: "Put in", rows: [...parts(recipe.need), ...catalysts.map((r) => [r, "a little"])],
+            under: [...recipe.need.map(() => ""), ...catalysts.map(() => "It only has to be there, and it stays in the vial.")] },
+        { card: "Comes out", rows: parts(recipe.products) });
+        return { sub: "in parts, for any amount", blocks };
+    }
+    const holds = !state.aim && state.size < 30 ? 15 : 30; // A mini vial only when that is the size picked.
+    const vial = recipe.vials[holds], inside = vial.in.filter(([r]) => !catalysts.includes(r));
+    const out = vial.out.reduce((sum, [, a]) => sum + a, 0), kept = vial.left.reduce((sum, [, a]) => sum + a, 0);
+    const spills = Math.max(0, out + kept - holds), share = (out + kept - spills) / (out + kept);
+    blocks.push({ spin: { into: mixOf(data, vial.in), out: mixOf(data, [...vial.out, ...vial.left]),
+        full: vial.in.reduce((sum, [, a]) => sum + a, 0) / holds, after: Math.min(1, (out + kept) / holds) } });
+    blocks.push({ card: holds === 15 ? "Put in a mini vial" : "Put in a vial", rows: vial.in.map(([r, a]) => [r, units(a)]),
+        under: vial.in.map(([r]) => (catalysts.includes(r) ? "It only has to be there, and it stays in the vial." : "")) });
+    blocks.push({ card: "Comes out", rows: vial.out.map(([r, a]) => [r, units(a * share)]) });
+    if (recipe.drops) {
+        const [name, href, img] = recipe.drops, times = Math.floor(vial.times + 1e-9);
+        if (times) blocks.push({ drops: { name, href, img, count: times } });
+    }
+    if (spills > 0.005) blocks.push({ note: `It makes ${units(out + kept)}, more than the vial holds: ${units(spills)} of it ends up on the floor.`, k: "warn" });
+    if (state.aim) {
+        blocks.push({ vials: vial.out.map(([r, a]) => {
+            const count = Math.ceil(state.aim / (a * share) - 1e-9);
+            return [r, count, units(count * a * share), inside.map(([k, u]) => `${units(count * u)} of ${data.reagents[k][0]}`).join(" and ")];
+        }), aim: state.aim });
+    }
+    blocks.push({ note: "The tabletop centrifuge takes one vial or mini vial at a time and spins for 10 seconds. Beakers and jugs don't fit. "
+        + "No centrifuge? The paper one you make by hand holds 30u and does the same.", k: "dim" });
+    return { sub: `${holds === 15 ? "one mini vial" : "one vial"}, ${units(inside.reduce((sum, [, a]) => sum + a, 0))} in`, blocks };
+}
+
+const JUG = { holds: 240, least: 5, most: 120, set: [5, 10, 15, 30, 60, 120] }; // What a jug holds and pours, from the game's files.
+
+/** An amount in as few pours as it takes, each one that a jug can do. None for less than the smallest pour. */
+function poursOf(amount) {
+    if (amount < JUG.least) return [];
+    const pours = Array(Math.floor(amount / JUG.most)).fill(JUG.most), rest = Math.round((amount % JUG.most) * 100) / 100;
+    if (rest >= JUG.least) pours.push(rest);
+    else if (rest) pours.splice(-1, 1, JUG.most / 2, JUG.most / 2 + rest);
+    return pours;
+}
+
+/** A dispenser recipe done with jugs: the same amounts in the same order, each as pours. */
+function handPage(data, state, entry, page) {
+    const card = page.blocks.find((b) => b.card);
+    if (state.ratio || !card) return page;
+    const again = page.blocks.filter((b) => b.k === "alert");
+    const rows = card.rows.map(([r, a]) => [r, parseFloat(a)]), small = rows.filter(([, a]) => a < JUG.least);
+    const needed = new Map();
+    for (const [r, a] of rows) needed.set(r, (needed.get(r) || 0) + a);
+    const held = page.blocks.map((b) => b.note && b.note.match(/holds (\d+)u or more/)).find(Boolean);
+    const custom = rows.some(([, a]) => poursOf(a).some((p) => !JUG.set.includes(p)));
+    const blocks = [...again];
+    if (held) blocks.push({ note: `Mix it in an empty ${Number(held[1]) <= JUG.holds ? "jug" : "container"} that holds ${held[1]}u or more${Number(held[1]) > JUG.holds ? ". That's more than a jug, so use a bluespace beaker or pick a smaller amount" : ""}.`, k: "dim" });
+    blocks.push({ card: "Pour in, in this order", rows: rows.map(([r, a]) => [r, units(a)]),
+        under: rows.map(([, a]) => {
+            const pours = poursOf(a);
+            return pours.length > 1 ? `${counted(pours.length, "pour")}: ${pours.map(units).join(" + ")}` : "";
+        }) });
+    if (small.length) blocks.push({ note: `A jug pours ${JUG.least}u at least, so this size is too small for it. Pick a bigger one, or measure the small parts with a beaker.`, k: "warn" });
+    else if (custom) blocks.push({ note: "For an amount that isn't in the menu, right-click the jug, open Set Transfer Amount and press Custom.", k: "dim" });
+    const stock = data.lab.stock;
+    const short = [...needed].some(([r, a]) => Math.ceil(a * (again.length ? 2 : 1) / JUG.holds) > (stock[r] || 0));
+    blocks.push({ card: "Jugs to take", rows: [...needed].map(([r, a]) => [r, counted(Math.ceil(a * (again.length ? 2 : 1) / JUG.holds), "jug")]),
+        under: [...needed].map(([r, a]) => (Math.ceil(a * (again.length ? 2 : 1) / JUG.holds) > (stock[r] || 0) ? `The ChemVend only has ${stock[r] || 0}` : "")) });
+    if (!short) blocks.push({ note: "The ChemVend has all of them when the round starts.", k: "dim" });
+    return { sub: `${page.sub}, by hand`, blocks };
+}
+
+/** How to mix with jugs, above the recipes. */
+const renderHand = (data) => {
+    const { stock } = data.lab, jugs = Object.entries(stock).filter(([r]) => r);
+    const steps = [
+        ["Get the jugs", `The ChemVend in chemistry has ${jugs.reduce((sum, [, n]) => sum + n, 0)} full jugs, ${JUG.holds}u each, and ${stock[""]} empty ones. The chemist's locker has more empty ones, in boxes.`],
+        ["Put an empty jug down", "On a table or on the floor, somewhere you can stay next to. This is the one you mix in."],
+        ["Set how much you pour", `Hold a full jug, right-click it and open Set Transfer Amount. Pick ${JUG.set.slice(0, -1).join(", ")} or ${JUG.set.at(-1)}u, or press Custom and type any amount from ${JUG.least} to ${JUG.most}.`],
+        ["Click the empty jug", "One click is one pour. Go in the order the recipe says: in another order some parts can react with each other first."],
+        ["That's it", "It reacts the moment the last part goes in. Use the hand labeler on it, or nobody will know what it is."],
+    ];
+    return `<div class="card hand"><div class="head">Mix it yourself, no machines</div>`
+        + `<p>No dispenser, no power, no waiting in line. A jug moves up to ${JUG.most}u with one click, so a full jug of medicine takes a few seconds.</p>`
+        + `<ol>${steps.map(([head, words]) => `<li><b>${head}.</b> ${esc(words)}</li>`).join("")}</ol>`
+        + `<div class="head">When the recipe wants more than pouring</div>`
+        + `<ul><li><b>Stir:</b> use a spoon on the container, or a pen. The chemist's locker has a bar spoon.</li>`
+        + `<li><b>Shake:</b> pour it in a shaker and use it in your hand.</li>`
+        + `<li><b>Heat:</b> jugs don't fit on the hotplate. Pour into a beaker first.</li>`
+        + `<li><b>Spin:</b> only vials go in the centrifuge, 30u each.</li>`
+        + `<li><b>Pills:</b> the ChemMaster takes beakers, not jugs.</li></ul>`
+        + `<p class="dim">Longer recipes work the same way: make each step of a <a href="#/book">Step by step</a> recipe in its own jug, then pour them together. `
+        + `Want to try it first? <a href="build/">The sandbox</a> has jugs too. No chem access at all? That's <a href="#/tide">Graytider's chem</a>.</p></div>`;
+};
+
+/** What a machine does, how to get one, and the recipes it's for. */
+function machinePage(data, entry) {
+    const { does, notes, get, uses } = data.lab.pages[entry.k];
+    const card = (head, inside) => `<div class="card"><div class="head">${head}</div>${inside}</div>`;
+    const lines = (list) => list.map((words) => `<p>${esc(words)}</p>`).join("");
+    const points = (list) => `<ul>${list.map((words) => `<li>${esc(words)}</li>`).join("")}</ul>`;
+    const made = get.some((words) => words.startsWith("Made with the RPLD"));
+    return { sub: esc(entry.under), blocks: [
+        { raw: card("What it does", lines(does)) },
+        { raw: card("How to get one", points(get) + (made ? '<p class="dim">The RPLD is in the chemist\'s locker, and cargo can order one.</p>' : "")) },
+        ...(notes.length ? [{ raw: card("Good to know", points(notes)) }] : []),
+        ...(uses ? [{ raw: card("What it's for", (uses.say ? `<p>${esc(uses.say)}</p>` : "")
+            + (uses.split ? `<div class="splits">${uses.split.map(([from, into]) => `<span>${esc(from)}</span><span>→ ${esc(into)}</span>`).join("")}</div>` : "")
+            + (uses.links ? `<div class="links">${uses.links.map(([name, href]) => `<a href="${href}">${esc(name)}</a>`).join("")}</div>` : "")) }] : []),
+        { raw: '<div class="choices"><a class="main" href="build/">Try it in the sandbox</a></div>' },
+    ] };
+}
+
+/** The colour of a mix, the way the game blends it: by how much there is of each. */
+function mixOf(data, list) {
+    const total = list.reduce((sum, [, a]) => sum + a, 0);
+    const channel = (i) => Math.round(list.reduce((sum, [r, a]) => sum + parseInt(data.reagents[r][2].match(/beaker-(\w{6})/)[1].slice(i, i + 2), 16) * a, 0) / total);
+    return `#${[0, 2, 4].map((i) => channel(i).toString(16).padStart(2, "0")).join("")}`;
+}
+
+/** The vial before, the machine at work and the vial after, in the game's own sprites. */
+const spinPicture = ({ into, out, full, after }) => {
+    const glass = (colour, share, words) => `<span class="vial" role="img" aria-label="${words}"><i class="liquid" `
+        + `style="--ink:${colour};--fill:url(img/vial-fill-${Math.max(1, Math.round(share * 6))}.png)"></i></span>`;
+    return `<div class="spin">${glass(into, full, "The vial before")}<span class="arrow">→</span>`
+        + `<span class="centrifuge" role="img" aria-label="The centrifuge, spinning"></span><span class="arrow">→</span>`
+        + `${glass(out, after, "The vial after")}</div>`;
+};
+
+/** How many vials make the amount asked for, for each thing that comes out. */
+const vialsCard = (data, { vials, aim }) => `<div class="card"><div class="head">For at least ${aim}u</div>`
+    + vials.map(([r, count, made, from]) => reagentRow(data, null, [r, counted(count, "vial")], `${made} from ${from}`)).join("") + "</div>";
+
+/** What the centrifuge has to do with a chemical: what it comes out of, and what it turns into. */
+function fromCentrifugeCard(data, entry) {
+    const from = [], into = [];
+    for (const e of data.entries) {
+        if (e.v !== "spin") continue;
+        const { in: inside, out } = data.centrifuge[e.k].vials[30];
+        const made = out.find(([r]) => r === entry.k);
+        if (made) from.push([e, made[1]]);
+        else if (inside.some(([r]) => r === entry.k) && !(data.centrifuge[e.k].with || []).includes(entry.k)) into.push(e);
+    }
+    if (!from.length && !into.length) return "";
+    from.sort((a, b) => b[1] - a[1] || a[0].name.localeCompare(b[0].name));
+    const row = (e, words, amount) => `<div class="row" style="--c:${e.ink}"><img src="${e.img}" alt="">`
+        + `<a class="name" href="#/spin/${e.id}">${esc(words)}</a><span class="qty">${amount}</span></div>`;
+    const shown = from.slice(0, 6), rest = from.length - shown.length;
+    return `<div class="card"><div class="head">In the centrifuge</div>`
+        + (into.length ? `<div class="group">Spin it to get</div>${into.map((e) => row(e, e.under, "")).join("")}` : "")
+        + (from.length ? `<div class="group">Comes out of a vial of</div>${shown.map(([e, a]) => row(e, e.name, units(a))).join("")}` : "")
+        + (rest ? `<div class="dim">And ${rest} more: search for it in Centrifuge</div>` : "") + `</div>`;
 }
 
 /** Items that can be ground or juiced to obtain a chemical. */
@@ -698,6 +866,9 @@ function renderHome(data) {
         + door("atmos", "#/atmos/learn", icons.rpd, "Atmos", "Air, pipes and gases.", [
             `${lessons.length} lessons from zero and a sandbox`, `${gases.length} gases and ${reactions.length} reactions`,
             `${rpd.length} RPD pieces explained`, "Gas, mixer and condenser calculators"])
+        + door("tide", "#/tide", "img/clothing-mask-gas-icon.png", "Graytider's chem", "For everyone chem won't let in.", [
+            `${data.tide[0]} mixes worth the walk`, `${data.tide[1]} things you can make with no access`,
+            "Your own lab from planks and paper", "Where to find all of it"])
         + `</div></div>`;
 }
 
@@ -705,8 +876,10 @@ function renderHome(data) {
 function otherWay(data, entry) {
     const other = entry.v === "plumbing" ? pageOf(data, entry.k)
         : data.entries.find((e) => e.v === "plumbing" && e.k === entry.k && e.section !== NOT_POSSIBLE);
-    return other ? `<a class="other" href="#/${other.v}/${other.id}">Make it ${entry.v === "plumbing" ? "by hand"
-        : "with plumbing"}</a>` : "";
+    const jugs = entry.v === "auto" ? `<a class="other" href="#/hand/${entry.id}">Mix it in jugs</a>`
+        : entry.v === "hand" ? `<a class="other" href="#/auto/${entry.id}">Use the dispenser</a>` : "";
+    return (other ? `<a class="other" href="#/${other.v}/${other.id}">Make it ${entry.v === "plumbing" ? "by hand"
+        : "with plumbing"}</a>` : "") + jugs;
 }
 
 /** Everything about one chemical, mix or item at the chosen size. */
@@ -715,8 +888,9 @@ function renderPage(data, state, entry, page) {
     const label = state.labels[entry.v + ":" + entry.k] || entry.label || "";
     const first = (entry.doses ? doseCard(entry) : entry.good ? note("head", entry.good) : "")
         + (entry.od ? note("warn", `Overdose from ${entry.od}u in the body`) : "");
-    const hideLabel = entry.v === "blueprint" || entry.v === "grind";
+    const hideLabel = ["blueprint", "grind", "spin", "machine"].includes(entry.v);
     const fromGrinder = entry.v === "auto" || entry.v === "book" ? fromGrinderCard(data, entry) : "";
+    const fromCentrifuge = entry.v === "auto" || entry.v === "book" ? fromCentrifugeCard(data, entry) : "";
     const fromAtmos = entry.v === "auto" || entry.v === "book" ? fromAtmosCard(data, entry) : "";
     return `<div class="title" style="--c:${entry.ink}"><img src="${entry.img}" alt="">`
         + `<div><h1>${esc(entry.name)}</h1><div class="head">${page.sub}</div></div>`
@@ -727,6 +901,7 @@ function renderPage(data, state, entry, page) {
             + `${esc(v.name)}</a>`).join("")}</div>` : "")
         + `<div class="blocks">${first}${page.blocks.map((b) => renderBlock(data, state, entry, b)).join("")}`
         + fromGrinder
+        + fromCentrifuge
         + fromAtmos
         + otherWay(data, entry)
         + (entry.desc ? note("dim", entry.desc) : "") + "</div>"
@@ -735,7 +910,7 @@ function renderPage(data, state, entry, page) {
         + `<button data-reset ${state.labels[entry.v + ":" + entry.k] ? "" : "hidden"}>Reset</button>`
         + `<button data-copy-label>Copy label</button>`
         + `<input id="label" maxlength="${LABEL_LIMIT}" value="${esc(label)}" aria-label="Text for the hand labeler"></div>`)
-        + "<button class=\"report\" data-feedback>Something wrong with this recipe?</button>";
+        + `<button class="report" data-feedback>Something wrong with this ${entry.v === "machine" ? "page" : "recipe"}?</button>`;
 }
 
 function start() {
@@ -761,6 +936,7 @@ function start() {
     };
     const files = new Map();
     let data, entry = null, shown = null, asked = 0, toasting;
+    let tide = null, tideAsked = null, labAsked = null;
     let communityBuilds = null, communityLoading = false;
     let atmosBuilds = null, atmosBuildsLoading = false;
 
@@ -848,6 +1024,10 @@ function start() {
             byId("list").innerHTML = renderHome(data);
             return;
         }
+        if (state.dept === "tide") {
+            byId("list").innerHTML = tide ? window.Tide.list(tide, state) : '<p class="dim">Prying the door open...</p>';
+            return;
+        }
         if (state.dept === "atmos") {
             byId("list").innerHTML = state.atmosView === "calc" && !state.search.trim() ? renderAtmosCalc(data, state.calc)
                 : state.atmosView === "learn" && !state.search.trim() ? renderAtmosLearn(data, state)
@@ -855,20 +1035,24 @@ function start() {
             if (state.atmosView === "learn" && !state.search.trim()) loadAtmosBuilds();
             return;
         }
+        if (state.view === "hand" && !data.lab) return needLab();
         byId("list").innerHTML = state.view === "extras" ? renderExtras(data, state)
+            : state.view === "hand" && !state.search.trim() ? renderHand(data) + renderList(data, state)
             : state.view === "learn" && !state.search.trim() ? renderLearn(data) : renderList(data, state);
         if (state.view === "learn" && !state.search.trim()) loadCommunityBuilds();
     }
 
     function drawChrome() {
-        const isAtmos = state.dept === "atmos", isHome = state.dept === "home";
+        const isAtmos = state.dept === "atmos", isHome = state.dept === "home", isTide = state.dept === "tide";
         document.body.classList.toggle("dept-atmos", isAtmos);
+        document.body.classList.toggle("dept-tide", isTide);
         for (const a of document.querySelectorAll("#depts a")) {
             a.classList.toggle("on", a.dataset.dept === state.dept);
         }
-        for (const id of ["search", "tabs"]) byId(id).hidden = isHome;
+        byId("search").hidden = isHome;
+        byId("tabs").hidden = isHome || isTide;
         byId("search").placeholder = isAtmos
-            ? "Search Atmos: oxygen, frezon, tritium, scrubber, manifold..."
+            ? "Search Atmos: oxygen, frezon, tritium, scrubber, manifold..." : isTide ? "Search the stash: burns, banana, flare, smoke..."
             : "Search: bicaridine, burns, plasteel, grenade...";
         if (isAtmos) {
             byId("tabs").innerHTML = atmosTabs(data).map((v) => `<a href="#/atmos/${v.v}" class="${v.v === state.atmosView
@@ -879,7 +1063,7 @@ function start() {
         }
         const tab = byId("tabs").querySelector(".on");
         if (tab) byId("tabs").scrollLeft = tab.offsetLeft - (byId("tabs").clientWidth - tab.offsetWidth) / 2;
-        for (const id of ["strip", "aims"]) byId(id).hidden = isHome || isAtmos || (state.view === "learn" && !entry); // Nothing to measure there.
+        for (const id of ["strip", "aims"]) byId(id).hidden = isHome || isAtmos || isTide || (entry ? entry.v === "machine" : ["learn", "machine"].includes(state.view)); // Nothing to measure there.
         const bySize = !state.aim && !state.ratio;
         const same = data.containers.filter((c) => c.size === state.size);
         const chosen = same.find((c) => c.name === state.box) || same[0];
@@ -888,8 +1072,8 @@ function start() {
             return `<button class="${bySize && c === chosen ? "on" : ""}" data-size="${c.size}" data-box="${c.name}" `
                 + `title="${name}, ${c.size}u"><img src="${c.img}" alt="">${c.size}u<small>${name}</small></button>`;
         }).join("");
-        byId("aims").innerHTML = `<span class="dim">Or make about</span>`
-            + AIMS.map((aim) => `<button data-aim="${aim}" class="${state.aim === aim ? "on" : ""}">${aim}u</button>`)
+        byId("aims").innerHTML = `<span class="dim">Or make at least</span>`
+            + data.aims.map((aim) => `<button data-aim="${aim}" class="${state.aim === aim ? "on" : ""}">${aim}u</button>`)
                 .join("") + `<button data-ratio class="${state.ratio ? "on" : ""}" `
             + `title="Each step in parts, for any amount">Ratios</button>`;
         if (document.activeElement !== byId("amount")) byId("amount").value = state.size;
@@ -897,6 +1081,15 @@ function start() {
 
     async function drawPage() {
         const panel = byId("panel");
+        if (state.dept === "tide") {
+            const recipe = tide && window.Tide.find(tide, state.tideId);
+            panel.hidden = !recipe;
+            document.body.classList.toggle("paged", !!recipe);
+            if (!recipe) return;
+            panel.innerHTML = window.Tide.page(tide, recipe);
+            panel.scrollTop = 0;
+            return;
+        }
         if (state.dept === "atmos") {
             panel.hidden = !state.atmosItem;
             document.body.classList.toggle("paged", !!state.atmosItem);
@@ -919,7 +1112,10 @@ function start() {
         };
         if (wanted.v === "plumbing" || wanted.v === "blueprint") return show(plumbingPage(data, state, wanted));
         if (wanted.v === "grind") return show(grinderPage(data, state, wanted));
-        const path = `data/pages/${wanted.v}-${wanted.id}${state.variant && "." + state.variant}.json`;
+        if (wanted.v === "spin") return show(spinPage(data, state, wanted));
+        if (["hand", "machine"].includes(wanted.v) && !data.lab) return needLab();
+        if (wanted.v === "machine") return show(machinePage(data, wanted));
+        const path = `data/pages/${wanted.v === "hand" ? "auto" : wanted.v}-${wanted.id}${state.variant && "." + state.variant}.json`;
         try {
             if (!files.has(path)) {
                 const reply = await fetch(path, { cache: "no-cache" });
@@ -932,7 +1128,8 @@ function start() {
         }
         if (request !== asked) return; // Another page or size was picked meanwhile.
         const file = files.get(path);
-        show(pageFor(data, state, file));
+        const page = pageFor(data, state, file);
+        show(wanted.v === "hand" ? handPage(data, state, wanted, page) : page);
     }
 
     function draw() {
@@ -941,8 +1138,44 @@ function start() {
         drawPage();
     }
 
+    /** What the machines and jug pages say loads the first time one of them is opened. */
+    function needLab() {
+        labAsked ??= fetch("data/machines.json", { cache: "no-cache" }).then((reply) => reply.json()).then((found) => {
+            data.lab = found;
+            draw();
+        }, () => {
+            labAsked = null;
+            byId("list").innerHTML = '<p class="warn">Could not load this page. Reload it.</p>';
+        });
+    }
+
+    /** Graytider's chem has its own style, script and data. They load the first time it is opened. */
+    function openTide() {
+        const part = (tag, attributes) => new Promise((done, fail) => {
+            document.head.append(Object.assign(document.createElement(tag), attributes, { onload: done, onerror: fail }));
+        });
+        tideAsked ??= Promise.all([part("link", { rel: "stylesheet", href: "tide.css?v=d226d358" }), part("script", { src: "tide.js?v=9aa3671f" }),
+            fetch("data/tide.json", { cache: "no-cache" }).then((reply) => reply.json())]).then(([, , found]) => { tide = found; });
+        tideAsked.then(() => {
+            if (state.dept !== "tide") return;
+            draw();
+            if (state.tideId && matchMedia("(max-width: 1000px)").matches) byId("depts").scrollIntoView();
+        }, () => {
+            tideAsked = null;
+            if (state.dept === "tide") byId("list").innerHTML = '<p class="warn">The door is stuck. Reload the page.</p>';
+        });
+    }
+
     function route() {
         const [, view, id, variant] = location.hash.split("/");
+        if (view === "tide") {
+            state.dept = "tide";
+            state.tideId = id || "";
+            entry = state.atmosItem = null;
+            state.atmosKind = state.page = "";
+            if (!tide) draw();
+            return openTide();
+        }
         if (view === "atmos") {
             state.dept = "atmos";
             entry = null;
@@ -1089,7 +1322,7 @@ function start() {
         else if (send) sendFeedback(hit);
         else if (size) resize(Number(size), box);
         else if (fold) {
-            if (state.view === "extras") toggle(state.opened, fold, "opened");
+            if (state.view === "extras" || state.dept === "tide") toggle(state.opened, fold, "opened");
             else toggle(state.folded, fold, "folded");
             drawList();
         } else if (tick) {
@@ -1121,7 +1354,9 @@ function start() {
             }
         } else if (id === "search") {
             state.search = value;
-            if (entry && matchMedia("(max-width: 1000px)").matches) location.hash = "#/" + state.view;
+            if (state.dept === "tide") {
+                if (state.tideId && matchMedia("(max-width: 1000px)").matches) location.hash = "#/tide";
+            } else if (entry && matchMedia("(max-width: 1000px)").matches) location.hash = "#/" + state.view;
             drawChrome();
             drawList();
         } else if (id === "amount" && Number(value) >= 5) {
@@ -1150,6 +1385,9 @@ function start() {
         if (event.key === "Escape") {
             state.search = byId("search").value = "";
             draw();
+        } else if (event.key === "Enter" && event.target.id === "search" && state.dept === "tide") {
+            const first = tide && state.search.trim() && byId("list").querySelector("a.scrap, a.chip");
+            if (first) location.hash = first.getAttribute("href");
         } else if (event.key === "Enter" && event.target.id === "search" && state.dept === "atmos") {
             const first = state.search.trim() && byId("list").querySelector("a.tile");
             if (first) location.hash = first.getAttribute("href");
@@ -1161,8 +1399,8 @@ function start() {
 
     window.addEventListener("hashchange", route);
 
-    Promise.all(["index", "plumbing", "grinder", "atmos"].map((file) => fetch(`data/${file}.json`, { cache: "no-cache" }).then((reply) => reply.json()))).then(([index, builds, grinder, atmos]) => {
-        data = { ...index, builds, grinder, atmos };
+    Promise.all(["index", "plumbing", "grinder", "centrifuge", "atmos"].map((file) => fetch(`data/${file}.json`, { cache: "no-cache" }).then((reply) => reply.json()))).then(([index, builds, grinder, centrifuge, atmos]) => {
+        data = withJugs({ ...index, builds, grinder, centrifuge, atmos });
         byId("version").textContent = `Starlight game files of ${data.version.date} (${data.version.commit})`;
         route();
     }).catch(() => {
@@ -1171,4 +1409,4 @@ function start() {
 }
 
 if (typeof document !== "undefined") start();
-else module.exports = { ATMOS_TAB_OF, ATMOS_TABS, atmosAnswers, atmosTabs, CALC_START, blueprintPlan, colouredLabel, feedbackContext, find, findAtmos, fromAtmosCard, fromGrinderCard, grinderPage, pageFor, pageOf, plumbingPage, renderAtmosCalc, renderAtmosLearn, renderAtmosList, renderAtmosPage, renderLearn, sandboxBuild, sandboxLink, renderExtras, renderHome, renderList, renderPage, sizeIndex };
+else module.exports = { ATMOS_TAB_OF, ATMOS_TABS, atmosAnswers, atmosTabs, CALC_START, blueprintPlan, colouredLabel, feedbackContext, find, findAtmos, fromAtmosCard, fromCentrifugeCard, fromGrinderCard, grinderPage, pageFor, pageOf, plumbingPage, renderAtmosCalc, renderAtmosLearn, renderAtmosList, renderAtmosPage, renderLearn, sandboxBuild, sandboxLink, renderExtras, renderHand, renderHome, renderList, handPage, machinePage, poursOf, withJugs, renderPage, sizeIndex, spinPage };

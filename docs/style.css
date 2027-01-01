@@ -1,6 +1,13 @@
-@font-face { font-family: Boxfont; src: url("fonts/boxfont.ttf"); font-display: swap; }
-@font-face { font-family: "Noto Game"; src: url("fonts/NotoSans-Regular.ttf"); font-display: swap; }
-@font-face { font-family: "Noto Game"; src: url("fonts/NotoSans-Bold.ttf"); font-weight: bold; font-display: swap; }
+/* Written by gen/fonts.py. The -more files hold the other alphabets, and load only on a page that has such a letter. */
+@font-face { font-family: "Boxfont"; font-weight: normal; font-display: swap; src: url("fonts/boxfont-more.woff2") format("woff2");
+    unicode-range: U+391-3B2, U+3B4-451; }
+@font-face { font-family: "Boxfont"; font-weight: normal; font-display: swap; src: url("fonts/boxfont.woff2") format("woff2"); }
+@font-face { font-family: "Noto Game"; font-weight: normal; font-display: swap; src: url("fonts/NotoSans-Regular-more.woff2") format("woff2");
+    unicode-range: U+180-3B2, U+3B4-527, U+901-97F, U+1D00-200F, U+202A-202F, U+203C-206F, U+20A0-20AB, U+20AD-2117, U+2126-2184, U+21A8, U+2202-2211, U+2215-222B, U+2261, U+2302-2321, U+2500-25B2, U+25BA-25BC, U+25C4-25E6, U+263A-266F, U+2C60-2C77, U+2E17, U+A717-A721, U+A788-A78C, U+FB01-FB04, U+FE20-FE23, U+FEFF, U+FFFC; }
+@font-face { font-family: "Noto Game"; font-weight: normal; font-display: swap; src: url("fonts/NotoSans-Regular.woff2") format("woff2"); }
+@font-face { font-family: "Noto Game"; font-weight: bold; font-display: swap; src: url("fonts/NotoSans-Bold-more.woff2") format("woff2");
+    unicode-range: U+180-3B2, U+3B4-527, U+901-97F, U+1D00-200F, U+202A-202F, U+203C-206F, U+20A0-20AB, U+20AD-2117, U+2126-2184, U+21A8, U+2202-2211, U+2215-222B, U+2261, U+2302-2321, U+2500-25B2, U+25BA-25BC, U+25C4-25E6, U+263A-266F, U+2C60-2C77, U+2E17, U+A717-A721, U+A788-A78C, U+FB01-FB04, U+FE20-FE23, U+FEFF, U+FFFC; }
+@font-face { font-family: "Noto Game"; font-weight: bold; font-display: swap; src: url("fonts/NotoSans-Bold.woff2") format("woff2"); }
 
 :root { --bg: #16161a; --panel: #1f1f25; --card: #2b2b33; --line: #42424d; --text: #f0f0f3; --dim: #a9a9b6;
     --gold: #e3bb6b; --atmos: #48b8d8; --botany: #539c00; --good: #74d680; --warn: #f5b84e; --bad: #ff7b7b; color-scheme: dark; }
@@ -152,6 +159,18 @@ main { display: flex; gap: 12px; align-items: flex-start; }
     color: var(--text); font-weight: bold; text-align: center; text-decoration: none; }
 .other:hover { background: var(--line); }
 .mix { display: flex; gap: 2px; height: 14px; border-radius: 5px; overflow: hidden; }
+/* The centrifuge at work, from the game's sprites: 32px squares, three times as large, or twice on a phone. */
+.spin { --s: 96px; display: flex; align-items: center; justify-content: center; gap: 14px; padding: 4px 0; background: var(--card); border-radius: 10px; }
+.spin .arrow { color: var(--dim); font-size: 22px; }
+.vial, .centrifuge { flex: none; width: var(--s); height: var(--s); image-rendering: pixelated; background-size: var(--s); }
+.vial { position: relative; background-image: url("img/vial-icon_open.png"); }
+.vial .liquid { position: absolute; inset: 0; background: var(--ink) var(--fill) 0 0 / var(--s); background-blend-mode: multiply;
+    mask: var(--fill) 0 0 / var(--s); image-rendering: pixelated; }
+.centrifuge { background: url("img/centrifuge-base-spinning.png") 0 0 / calc(3 * var(--s)) var(--s); animation: spin 0.3s steps(3) infinite; }
+@keyframes spin { to { background-position-x: calc(-3 * var(--s)); } }
+@media (max-width: 480px) { .spin { --s: 64px; } #depts { flex-basis: 100% !important; } }
+@media (prefers-reduced-motion: reduce) { .centrifuge { animation: none; } }
+
 .labeler { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .labeler .head { margin-right: auto; }
 .labeler input { width: 100%; background: var(--card); border: 2px solid transparent; border-radius: 8px;
@@ -230,13 +249,19 @@ a.atmos-tag:hover { border-color: var(--c, var(--atmos)); }
     border-radius: 14px; padding: 16px; }
 
 #search[hidden] + button { margin-left: auto; }
-.home { max-width: 1100px; margin: 5vh auto; }
+.home { max-width: 1240px; margin: 5vh auto; }
 .home h1 { margin: 0 0 24px; font: 32px Boxfont, sans-serif; text-align: center; }
 .doors { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 20px; }
 .door { --c: var(--gold); display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 32px 28px 28px;
     border: 2px solid color-mix(in srgb, var(--c) 40%, transparent); border-radius: 16px; text-decoration: none;
     color: var(--text); background: color-mix(in srgb, var(--c) 8%, var(--panel)); }
 .door.atmos { --c: var(--atmos); }
+/* Boarded up: two planks across its picture. */
+.door.tide { --c: #d8a860; position: relative; background-color: #241c14; }
+.door.tide::before, .door.tide::after { content: ""; position: absolute; top: 74px; left: calc(50% - 110px); width: 220px; height: 22px; rotate: -14deg;
+    background: radial-gradient(circle at 10px 50%, #e6dfd0 0 3px, #0000 3.5px), radial-gradient(circle at 210px 50%, #e6dfd0 0 3px, #0000 3.5px),
+        linear-gradient(#8a5a30, #6b4321); border: 2px solid #2b1a0c; }
+.door.tide::after { top: 112px; rotate: 9deg; }
 .door:hover { border-color: var(--c); background: color-mix(in srgb, var(--c) 15%, var(--panel)); }
 .door img { width: 128px; height: 128px; }
 .door h2 { margin: 0; font: 40px Boxfont, sans-serif; color: var(--c); }
@@ -252,6 +277,16 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8p
     font-weight: bold; }
 body.plain { max-width: 800px; overflow-wrap: anywhere; }
 
+.hand p, .hand ol, .hand ul, .card > ul, .card > p { margin: 0; }
+.hand ol, .hand ul, .card > ul { padding-left: 22px; display: flex; flex-direction: column; gap: 5px; }
+.hand .head { margin-top: 6px; }
+.hand { max-width: 90ch; margin: 10px 0; font-size: 15px; }
+.links { display: flex; flex-wrap: wrap; gap: 6px; }
+.links a { padding: 5px 11px; border-radius: 8px; background: var(--panel); color: var(--text); font-weight: bold; text-decoration: none; }
+.links a:hover { background: var(--line); }
+.splits { display: grid; grid-template-columns: auto 1fr; gap: 5px 14px; }
+.splits span:nth-child(odd) { font-weight: bold; }
+
 @media (max-width: 1000px) {
     .home { margin: 16px auto; }
     .home h1 { font-size: 24px; margin-bottom: 14px; }
@@ -259,6 +294,8 @@ body.plain { max-width: 800px; overflow-wrap: anywhere; }
     .door { padding: 18px; gap: 8px; }
     .door img { width: 72px; height: 72px; }
     .door h2 { font-size: 30px; }
+    .door.tide::before { top: 32px; }
+    .door.tide::after { top: 62px; }
     body.paged #list { display: none; }
     #panel { position: static; max-height: none; }
     #strip { flex-direction: column; align-items: stretch; }
@@ -266,6 +303,8 @@ body.plain { max-width: 800px; overflow-wrap: anywhere; }
     #search { flex-basis: 100%; }
     header { gap: 8px; }
     header button { flex: 1; }
+    #depts { flex: 1 0 auto; }
+    #depts a { flex: 1; }
     #aims .dim { width: 100%; }
     #aims button { flex: 1; padding: 6px 4px; }
     /* Below 16px, phones zoom in when a field is tapped. */

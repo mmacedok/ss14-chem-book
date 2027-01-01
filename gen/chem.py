@@ -26,6 +26,10 @@ _RE_COLOR = re.compile(r"#([0-9a-fA-F]{6})")
 _CANCELLED = object()
 
 
+class Removed(str):
+    """An entry that a partial takes out of a list."""
+
+
 class Cleared(list):
     """A list of a partial prototype that replaces the original instead of adding to it."""
 
@@ -49,6 +53,8 @@ def _yaml():
                 return Cleared(items) if suffix == "Clear" else items
             if suffix == "PartialOnly":
                 return "partial " + loader.construct_scalar(node)
+            if suffix == "Remove" and node.value:
+                return Removed(node.value)
             # A bare tag with no fields still names its class.
             return loader.construct_scalar(node) or {"!type": suffix.removeprefix("type:")}
 
@@ -921,6 +927,29 @@ class Solver:
                     best = {"adds": adds, "yield": beaker[target], "peak": peak, "input": input_amt}
                     break
         return self._rounded(target, capacity, best) if best else None
+
+    def at_least(self, target: str, amount: int, capacity: int) -> dict | None:
+        """The smallest clean batch that makes `amount` or more, in fives unless that takes a quarter more."""
+        found: dict[int, tuple[Fraction, dict]] = {}
+        for plan_base, _, _, batch_sum in self._plan_specs(target):
+            for steps in range(1, math.floor(capacity / batch_sum) + 1):
+                used = steps * batch_sum
+                if all(pace in found and found[pace][0] <= used for pace in (1, 5)):
+                    break
+                adds = [(name, amt * steps) for name, amt in plan_base]
+                pace = 5 if all(amt % 5 == 0 for _, amt in adds) else 1
+                if pace == 1 and 1 in found and found[1][0] <= used:
+                    continue
+                beaker, peak, hazard = self.simulate([(name, Fraction(b)) for name, b in presses(adds)])
+                if peak > capacity or hazard or set(beaker) != {target} or beaker[target] < amount:
+                    continue
+                made = used, {"adds": adds, "yield": beaker[target], "peak": peak}
+                for fits in (1, pace):
+                    if fits not in found or used < found[fits][0]:
+                        found[fits] = made
+        if 5 in found and found[5][0] * 4 <= found[1][0] * 5:
+            return found[5][1]
+        return found[1][1] if 1 in found else None
 
     def _rounded(self, target: str, capacity: int, best: dict) -> dict:
         """The largest batch dispensed in fives, unless that wastes over a quarter of the largest batch."""

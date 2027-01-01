@@ -6,11 +6,15 @@ const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
 const site = require("./docs/app.js");
+const Tide = require("./docs/tide.js");
 const stamp = require("./stamp.js");
 
 const docs = path.join(__dirname, "docs");
 const read = (file) => fs.readFileSync(path.join(docs, file), "utf-8");
-const data = { ...JSON.parse(read("data/index.json")), builds: JSON.parse(read("data/plumbing.json")), grinder: JSON.parse(read("data/grinder.json")), atmos: JSON.parse(read("data/atmos.json")) };
+const data = site.withJugs({ ...JSON.parse(read("data/index.json")), lab: JSON.parse(read("data/machines.json")), builds: JSON.parse(read("data/plumbing.json")), grinder: JSON.parse(read("data/grinder.json")),
+    centrifuge: JSON.parse(read("data/centrifuge.json")), atmos: JSON.parse(read("data/atmos.json")) });
+
+const tide = JSON.parse(read("data/tide.json"));
 
 const state = (over = {}) => ({ view: "auto", page: "", variant: "", aim: 0, ratio: false, search: "", size: 60, box: "", pins: new Set(),
     folded: new Set(), opened: new Set(data.extras.map((s) => s.title)), labels: {}, ticks: new Set(), ...over });
@@ -34,6 +38,10 @@ function check(html, where) {
             }
             continue;
         }
+        if (view === "tide") {
+            assert.ok(Tide.find(tide, id), `${where}: #/tide/${id}`);
+            continue;
+        }
         const [page, variant] = id.split("/");
         const entry = site.find(data, view, page);
         assert.ok(entry, `${where}: #/${view}/${id}`);
@@ -42,11 +50,12 @@ function check(html, where) {
 }
 
 test("every recipe page renders at every size", () => {
-    for (const entry of data.entries.filter((e) => !["plumbing", "grind"].includes(e.v))) {
+    for (const entry of data.entries.filter((e) => !["plumbing", "grind", "spin", "hand", "machine"].includes(e.v))) {
         for (const { id } of entry.variants || [{ id: "" }]) {
             const file = recipe(entry, id);
             assert.strictEqual(file.at.length, data.sizes.length, entry.name);
             assert.strictEqual(file.yields.length, data.sizes.length, entry.name);
+            assert.strictEqual(file.aims.length, data.aims.length, entry.name);
             for (const page of [...file.pages, file.ratio]) {
                 check(site.renderPage(data, state({ variant: id }), entry, page), entry.name);
             }
@@ -66,7 +75,33 @@ test("a jug of Phenylpiperidine only asks for amounts the dispenser can give", (
     for (const [reagent, amount] of rows) assert.match(amount, /^\d+u$/, reagent);
 });
 
-test("asking for an amount makes that amount", () => {
+test("asking for an amount never makes less, on any recipe", () => {
+    let pages = 0;
+    for (const entry of data.entries.filter((e) => ["auto", "book", "kit", "made"].includes(e.v) && e.section !== "Found, not mixed")) {
+        for (const { id } of entry.variants || [{ id: "" }]) {
+            const file = recipe(entry, id);
+            for (const aim of data.aims) {
+                const { sub, blocks } = site.pageFor(data, state({ aim, variant: id }), file), where = `${entry.name} ${id}, ${aim}u: ${sub}`;
+                const made = Number((entry.v === "made" ? / in ([\d.]+)u$/ : entry.v === "kit" ? /^for ([\d.]+)u/ : /^([\d.]+)u/).exec(sub)[1]);
+                assert.ok(made >= aim, where);
+                pages++;
+                if (!["auto", "book"].includes(entry.v)) continue;
+                // What the last step says it gives, times how often the page says to do it all, is that same amount.
+                const again = blocks.find((b) => b.note && /^Make this /.test(b.note));
+                const steps = blocks.find((b) => b.steps);
+                const times = again ? made / Number(/ x ([\d.]+)u/.exec(again.note)[1]) : 1;
+                if (steps) assert.ok(Math.abs(parseFloat(steps.steps.at(-1).a) * times - made) < 0.05, where);
+                if (entry.v === "auto") assert.strictEqual(entry.aims[data.aims.indexOf(aim)], made, where);
+            }
+        }
+    }
+    assert.ok(pages > 850, String(pages));
+    for (const entry of data.entries.filter((e) => e.v === "plumbing" && data.builds.plans[e.k])) {
+        for (const aim of data.aims) assert.ok(parseFloat(site.plumbingPage(data, state({ aim }), entry).sub) >= aim, entry.name);
+    }
+});
+
+test("asking for an amount makes that amount where it can", () => {
     const file = recipe(site.find(data, "auto", "Bicaridine"));
     for (const aim of [30, 60, 120, 240]) assert.strictEqual(site.pageFor(data, state({ aim }), file).sub, `${aim}u`);
     assert.strictEqual(site.pageFor(data, state({ ratio: true }), file), file.ratio);
@@ -74,7 +109,7 @@ test("asking for an amount makes that amount", () => {
 
 test("feedback says which recipe it is about", () => {
     const entry = site.find(data, "book", "Phenylpiperidine");
-    assert.match(site.feedbackContext(data, state({ aim: 120 }), entry), /Phenylpiperidine \(Cognizine\), make 120u/);
+    assert.match(site.feedbackContext(data, state({ aim: 120 }), entry), /Phenylpiperidine \(Cognizine\), make at least 120u/);
 });
 
 test("chemicals say how much 1u heals and hurts", () => {
@@ -94,10 +129,10 @@ test("what cannot be mixed says where to get it", () => {
     }
 });
 
-test("the first screen leads to both departments", () => {
+test("the first screen leads to every department", () => {
     const html = site.renderHome(data);
     check(html, "home");
-    for (const link of ["#/auto", "#/atmos/learn"]) {
+    for (const link of ["#/auto", "#/atmos/learn", "#/tide"]) {
         assert.ok(html.includes(`href="${link}"`), link);
         assert.ok(read("index.html").includes(`href="${link}" data-dept`), link);
     }
@@ -215,6 +250,38 @@ test("grinder lists grindable and juiceable items cleanly with two-way search", 
         assert.match(html, /From the grinder/, id);
         assert.match(html, /href="#\/grind\//, id);
     }
+});
+
+test("the centrifuge has every recipe of the game, each with what a vial gives", () => {
+    const entries = data.entries.filter((e) => e.v === "spin");
+    assert.strictEqual(entries.length, 23);
+    assert.strictEqual(Object.keys(data.centrifuge).length, 23);
+    for (const entry of entries) {
+        for (const over of [{}, { size: 15 }, { size: 240 }, { aim: 30 }, { aim: 240 }, { ratio: true }]) {
+            const st = state({ view: "spin", ...over });
+            check(site.renderPage(data, st, entry, site.spinPage(data, st, entry)), entry.name);
+        }
+        for (const [holds, vial] of Object.entries(data.centrifuge[entry.k].vials)) {
+            const sum = (list) => list.reduce((total, [, a]) => total + a, 0);
+            assert.ok(sum(vial.in) <= Number(holds), entry.name);
+            // Only the changeling's blood is spun for what it drops, spill or not.
+            if (!data.centrifuge[entry.k].drops) assert.ok(sum(vial.out) + sum(vial.left) <= Number(holds), entry.name);
+        }
+    }
+    const vial = (id) => data.centrifuge[id].vials[30];
+    assert.deepStrictEqual(vial("Menthol"), { in: [["Phenol", 20], ["Ethanol", 10]], out: [["Oxygen", 20], ["Menthol", 10]], left: [], times: 10 });
+    assert.deepStrictEqual(vial("BananaBreakdown").out, [["Potassium", 15], ["Sugar", 15]]);
+    const page = (id, over = {}) => {
+        const entry = site.find(data, "spin", id), st = state(over);
+        return site.renderPage(data, st, entry, site.spinPage(data, st, entry)).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+    };
+    assert.match(page("ChangelingBloodBreakdown"), /It explodes[^]*Tendons 6 [^]*ends up on the floor/);
+    assert.match(page("FiberBreakdown"), /Water 5u It only has to be there/);
+    assert.match(page("Menthol", { aim: 120 }), /For at least 120u [^]*Menthol 12 vials 120u from 240u of Phenol and 120u of Ethanol/);
+    assert.match(site.renderList(data, state({ search: "banana juice" })), /href="#\/spin\/BananaBreakdown"/);
+    assert.match(site.renderList(data, state({ search: "potassium" })), /href="#\/spin\/BananaBreakdown"/);
+    const blood = site.find(data, "book", "Blood");
+    assert.match(site.renderPage(data, state(), blood, recipe(blood).pages[0]), /In the centrifuge[^]*#\/spin\/BloodBreakdown/);
 });
 
 test("atmos data and every Atmos tab/page render cleanly with cross-links", () => {
@@ -337,4 +404,68 @@ test("nothing from the builder's computer is published", () => {
     for (const file of fs.readdirSync(docs, { recursive: true })) {
         if (/\.(json|js|html|css)$/.test(file)) assert.doesNotMatch(read(file), /[A-Z]:\\\\?(SS14|Users|AI )/, file);
     }
+});
+
+test("Graytider's chem: every page renders, and every ingredient can be found or made", () => {
+    const view = (over) => state({ dept: "tide", tideId: "", ...over });
+    check(Tide.list(tide, view()), "the den");
+    assert.deepStrictEqual(data.tide, [tide.good.length, tide.rest.length]);
+    for (const recipe of [...tide.good, ...tide.rest]) {
+        check(Tide.page(tide, recipe), recipe.id);
+        for (const [reagent] of recipe.need || []) assert.ok(tide.sources[reagent] || tide.madeBy[reagent], `${recipe.id}: ${reagent}`);
+    }
+    for (const [words, id] of [["burns", "kelotane"], ["banana", "smoke"], ["slip", "lube"]]) {
+        assert.ok(words === "slip" || Tide.matches(tide, words).good.some((r) => r.id === id), words);
+    }
+    assert.ok(Tide.matches(tide, "lemonade").rest.length);
+    assert.match(Tide.list(tide, view({ search: "xyzzy" })), /Nobody down here/);
+});
+
+test("Graytider's chem asks for nothing behind a lock", () => {
+    // Every mix is one that a spoon, a flask, the paper centrifuge or a microwave can do.
+    for (const recipe of tide.rest) {
+        assert.ok(!recipe.how || ["Stir", "Shake", "Centrifuge"].includes(recipe.how), recipe.id);
+        assert.ok(!recipe.heat || recipe.heat <= 374, recipe.id);
+    }
+    for (const recipe of tide.good) for (const [, , place] of recipe.grab) assert.ok(tide.places[place], recipe.id);
+});
+
+test("the rest of the site doesn't wait for Graytider's chem", () => {
+    assert.doesNotMatch(read("index.html"), /tide\.(js|css|json)/);
+    assert.match(read("app.js"), /tide\.css\?v=(?!0")\w+/);
+});
+
+test("every jug recipe pours what the dispenser one gives, in the same order", () => {
+    const jugs = data.entries.filter((e) => e.v === "hand");
+    assert.strictEqual(jugs.length, data.entries.filter((e) => e.v === "auto").length);
+    check(site.renderHand(data), "jug guide");
+    for (const entry of jugs) {
+        const file = recipe({ ...entry, v: "auto" });
+        for (const page of file.pages) {
+            const made = site.handPage(data, state(), entry, page);
+            check(site.renderPage(data, state({ view: "hand" }), entry, made), entry.name);
+            const asked = page.blocks.find((b) => b.card);
+            if (asked) assert.deepStrictEqual(made.blocks.find((b) => b.card).rows, asked.rows.map(([r, a]) => [r, a]), entry.name);
+        }
+    }
+    for (let amount = 5; amount <= 1200; amount += 1) {
+        const pours = site.poursOf(amount);
+        assert.strictEqual(pours.reduce((sum, p) => sum + p, 0), amount);
+        assert.ok(pours.every((p) => p >= 5 && p <= 120), String(amount));
+    }
+});
+
+test("every machine has a page that says what it does and how to get it", () => {
+    const machines = data.entries.filter((e) => e.v === "machine");
+    for (const { k, name } of machines) assert.ok(data.lab.pages[k], name);
+    for (const entry of machines) {
+        const html = site.renderPage(data, state({ view: "machine" }), entry, site.machinePage(data, entry));
+        check(html, entry.name);
+        assert.match(html, /How to get one/);
+    }
+    // Every piece that the sandbox's RPLD makes, and every machine in its other menu, is here.
+    const game = JSON.parse(fs.readFileSync(path.join(__dirname, "SS14-Plumbing/src/data/game.json"), "utf-8"));
+    const pieces = [...game.rpld.recipes.map((r) => r.prototype), ...game.machines.map((m) => m.id)]
+        .filter((id) => id && !/^(PlumbingDuct|Effect)/.test(id));
+    for (const id of pieces) assert.ok(data.lab.pages[id], id);
 });
