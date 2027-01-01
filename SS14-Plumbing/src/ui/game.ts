@@ -1,11 +1,14 @@
 /** The sandbox session: the world plus what the player holds, does and can undo. Knows nothing about the page. */
-import { entities, loc, maxCharges, recipes, type Recipe } from "../engine/data.ts";
+import { eject, insert, type Refusal } from "../engine/bench.ts";
+import { entities, loc, maxCharges, recipes, vessels, type Machine, type Recipe, type VesselKind } from "../engine/data.ts";
 import type { Entity } from "../engine/entity.ts";
 import { fromInt } from "../engine/fixed.ts";
+import { Placer } from "../engine/placer.ts";
 import { addReagent } from "../engine/reactions.ts";
 import { LAYER_NAMES, Rpld } from "../engine/rpld.ts";
 import { solutionOf, type Solution } from "../engine/solution.ts";
 import { Site } from "../engine/site.ts";
+import { accepts, Vessel } from "../engine/vessels.ts";
 import { SECOND, TICK, TICKS_PER_SECOND, World, type Held } from "../engine/world.ts";
 import { units } from "./dom.ts";
 import { Flow } from "./flow.ts";
@@ -15,15 +18,12 @@ import type { Sound } from "./sounds.ts";
 /** The floor you can build on without a station map, in tiles. */
 export const FLOOR = { left: -24, right: 23, bottom: -16, top: 15 };
 
-export type Tool = "hand" | "container" | "plunger" | "screwdriver" | "rpld";
+export type Tool = "hand" | "container" | "plunger" | "screwdriver" | "rpld" | "machines";
+/** What builds: the RPLD, or the menu with the machines that it doesn't make */
+export type Device = "rpld" | "machines";
 
-export interface Container { id: string; name: string; units: number; canReact: boolean; empty: string; fill?: string }
-export const CONTAINERS: Container[] = [
-  { id: "Beaker", name: "beaker", units: 60, canReact: true, empty: "beaker/beaker", fill: "beaker/beaker" },
-  { id: "LargeBeaker", name: "large beaker", units: 120, canReact: true, empty: "beakerlarge/beakerlarge", fill: "beakerlarge/beakerlarge" },
-  { id: "Jug", name: "jug", units: 240, canReact: true, empty: "jug/icon_empty", fill: "jug/fill-" },
-  { id: "BluespaceBeaker", name: "bluespace beaker", units: 960, canReact: true, empty: "bluespace/beakerbluespace" },
-];
+/** What the hand can hold. Canisters, packs and bottles only go in a ChemMaster here. */
+export const CONTAINERS: VesselKind[] = vessels.filter((v) => v.units && !v.tags.includes("Bottle"));
 export const TRANSFER_AMOUNTS = [5, 10, 15, 30, 60, 120];
 /** In this many ticks every machine takes its turn exactly once. */
 const ROUND = 61;
@@ -36,9 +36,19 @@ export interface Popup { x: number; y: number; text: string; since: number }
 export interface Effect { sprite: string; x: number; y: number; since: number; until: number; speed: number }
 interface Job { x: number; y: number; since: number; until: number; target: Entity; finish: () => void }
 type SavedSolution = { contents: [string, number][]; temperature: number };
+/** The parts of a saved piece that somebody filled by hand, and that it goes back to when it runs again */
+interface Start { s?: Record<string, SavedSolution>; v?: object; di?: object; gr?: object }
+const startOf = ({ s, v, di, gr }: any): Start | null => (s || v || di || gr ? { ...(s && { s }), ...(v && { v }), ...(di && { di }), ...(gr && { gr }) } : null);
 const spot = ({ p, x, y }: { p: string; x: number; y: number }): string => `${p} ${x},${y}`;
 /** One undo step: which pieces to take away and which to put back, or furniture that goes or comes back. */
 interface Change { remove: { proto: string; x: number; y: number }[]; add: object[]; charges: number; furniture?: number }
+
+/** Where the game says nothing, or only greys out a button */
+const REFUSALS: Record<string, string> = {
+  "not-all-grind": "Something in there can't be ground, only juiced.",
+  "not-all-juice": "Something in there can't be juiced, only ground.",
+  "reclaimer-off": "Its belt is off. Turn it on first.",
+};
 
 const EFFECT_TEXT: Record<string, string> = {
   Explosion: "Explosion! In the game this destroys what is around it.",
@@ -54,8 +64,11 @@ export class Game {
   world = new World(FLOOR);
   readonly flow = new Flow(this.world);
   readonly gun = new Rpld();
+  readonly placer = new Placer();
   tool: Tool = "rpld";
-  container = CONTAINERS[1];
+  /** Whose pieces the bar shows */
+  device: Device = "rpld";
+  container = CONTAINERS.find((c) => c.id === "LargeBeaker")!;
   held: Held = { name: this.container.name, solution: solutionOf(this.container.units, true), transfer: fromInt(120) };
   dispenseAmount = 5;
   speed = 1;
@@ -67,13 +80,15 @@ export class Game {
   now = 0;
   /** Counts up whenever something other than the simulation changed */
   edits = 0;
+  /** Hears what stirring or shaking did, and to what on the floor if it wasn't in the hand. */
+  onMixed: (text: string, entity?: Entity) => void = () => {};
   /** The page plays these. */
   onSound: (sound: Sound) => void = () => {};
   private owed = 0;
   /** World time to pause at, when going one round at a time */
   private stopAt: number | null = null;
-  /** What each piece held when the build was loaded, plus what was poured in by hand */
-  private readonly starts = new Map<string, Record<string, SavedSolution>>();
+  /** What each piece held when the build was loaded, plus what was put in by hand */
+  private readonly starts = new Map<string, Start>();
   private undoable: Change[] = [];
   private redoable: Change[] = [];
 
@@ -114,8 +129,31 @@ export class Game {
 
   choose(recipe: Recipe): void {
     this.gun.recipe = recipe;
-    this.tool = "rpld";
+    this.tool = this.device = "rpld";
     this.edits++;
+  }
+
+  /** A machine from the other menu, or null to take them away. */
+  chooseMachine(machine: Machine | null): void {
+    this.placer.removing = machine === null;
+    if (machine) this.placer.machine = machine;
+    this.tool = this.device = "machines";
+    this.edits++;
+  }
+
+  /** Puts a machine down, or takes one away with what is in it. */
+  place(x: number, y: number, target: Entity | null): void {
+    if (!this.world.hasFloor(x, y)) return this.say(x, y, loc("rcd-component-no-valid-grid"));
+    if (this.placer.removing && !target && this.clearFurniture(x, y)) return;
+    const outcome = this.placer.use(this.world, x, y, target);
+    if (!outcome.ok) return this.say(x, y, outcome.message);
+    this.onSound("build");
+    if (target?.isVessel) {
+      outcome.run();
+      this.starts.delete(this.spotOf(target));
+      return this.changed();
+    }
+    this.commit(() => void outcome.run());
   }
 
   build(x: number, y: number, layer: number, target: Entity | null): void {
@@ -218,12 +256,146 @@ export class Game {
 
   // --- Containers and plunger ---
 
-  hold(container: Container): void {
+  hold(container: VesselKind): void {
     const solution = solutionOf(container.units, container.canReact);
     for (const { id, amount } of this.held.solution.contents) addReagent(solution, id, Math.min(amount, solution.available));
-    this.container = container;
-    this.held = { ...this.held, name: container.name, solution };
+    this.take(new Vessel(container, solution));
+  }
+
+  /** Puts this container in the hand, in place of what was there. It pours no more at a time than its kind can. */
+  private take({ kind, solution }: Vessel): void {
+    this.container = kind;
+    const amounts = TRANSFER_AMOUNTS.filter((n) => n >= kind.least && n <= kind.most);
+    const wanted = (this.held.transfer ?? Infinity) / 100;
+    this.held = { name: kind.name, solution, transfer: fromInt(amounts.filter((n) => n <= wanted).at(-1) ?? amounts[0]) };
     this.edits++;
+  }
+
+  /** What is in the hand, as a container of its own. The hand gets a new, empty one of the same kind. */
+  private giveAway(): Vessel {
+    const vessel = new Vessel(this.container, this.held.solution);
+    this.take(new Vessel(this.container));
+    return vessel;
+  }
+
+  /** Stands the container in hand on the floor. */
+  putDown(x: number, y: number): void {
+    if (!this.world.isOpen(x, y)) return;
+    const { kind, solution } = this.giveAway();
+    const placed = this.world.spawn(kind.id, x, y);
+    placed.solution(kind.solution).addSolution(solution);
+    this.mark(placed, true);
+    this.say(x, y, `Put down the ${kind.name}.`);
+  }
+
+  /** Takes a container off the floor. What was in the hand takes its place, unless it was empty. */
+  pickUp(entity: Entity): void {
+    const { x, y, def, proto } = entity;
+    const kind = vessels.find((v) => v.id === proto)!;
+    const mine = this.held.solution.volume > 0 ? this.giveAway() : null;
+    const solution = solutionOf(kind.units, kind.canReact);
+    solution.addSolution(entity.solution(kind.solution));
+    this.world.remove(entity);
+    this.starts.delete(this.spotOf(entity));
+    this.take(new Vessel(kind, solution));
+    if (this.tool === "hand") this.tool = "container";
+    if (mine) {
+      const placed = this.world.spawn(mine.kind.id, x, y);
+      placed.solution(mine.kind.solution).addSolution(mine.solution);
+      this.mark(placed, true);
+    }
+    this.say(x, y, `Picked up the ${def.name}.`);
+    this.changed();
+  }
+
+  /** Jug to jug: what is in the hand goes into the one on the floor. With nothing in the hand, it is the other way around. */
+  private pourVessel(entity: Entity): void {
+    const { x, y, def } = entity;
+    const theirs = [...entity.solutions.values()][0];
+    const { held } = this;
+    const filling = held.solution.volume > 0;
+    const [from, to] = filling ? [held.solution, theirs] : [theirs, held.solution];
+    const before = from.clone();
+    const amount = this.world.transfer(from, to, held.transfer, entity);
+    if (amount > 0) {
+      this.onSound("glug");
+      if (filling) this.tellPoured(entity, before, from);
+      this.say(x, y, loc("comp-solution-transfer-transfer-solution", { amount: units(amount), target: filling ? def.name : held.name }));
+    } else this.say(x, y, from.volume <= 0 ? "Both are empty." : loc("comp-solution-transfer-is-full", { target: filling ? def.name : held.name }));
+    this.mark(entity, true);
+  }
+
+  /** Stirs or shakes the container in hand, or one on the floor. */
+  mix(way: "Stir" | "Shake", entity?: Entity): void {
+    const solution = entity ? [...entity.solutions.values()][0] : this.held.solution;
+    const name = entity?.def.name ?? this.held.name;
+    const at = entity ?? this.selected ?? { x: 0, y: 0 };
+    const before = JSON.stringify(solution.contents);
+    this.world.mix(solution, way, at);
+    const changed = before !== JSON.stringify(solution.contents);
+    this.onMixed(`${way === "Stir" ? "You stir" : "You shake"} the ${name}${changed ? "." : ". Nothing happens."}`, entity);
+    if (entity) this.mark(entity, true);
+    this.edits++;
+  }
+
+  // --- Containers in machines ---
+
+  /** Puts the container in hand into a machine. What was in there comes back to the hand. */
+  insertHeld(entity: Entity, slot: string): void {
+    const { kind } = new Vessel(this.container);
+    const back = insert(entity, slot, new Vessel(kind, this.held.solution));
+    if (back === undefined) return this.say(entity.x, entity.y, accepts(entity.slots.get(slot)!, kind) ? "Not while it is running." : `A ${kind.name} doesn't go in there.`);
+    for (const { id, amount } of this.held.solution.contents) this.flow.poured(entity, id, amount);
+    this.take(back ?? new Vessel(kind));
+    this.onSound("click");
+    this.mark(entity);
+  }
+
+  /** Puts in a new one of this kind, and keeps the hand as it is. */
+  insertNew(entity: Entity, slot: string, kind: VesselKind): void {
+    if (entity.slots.get(slot)!.vessel) return;
+    insert(entity, slot, new Vessel(kind));
+    this.mark(entity);
+  }
+
+  /** Takes the container out and into the hand. What the hand had goes in, if it has something and fits. */
+  ejectHeld(entity: Entity, slot: string): void {
+    if (!entity.slots.get(slot)?.vessel) return;
+    if (this.held.solution.volume > 0 && accepts(entity.slots.get(slot)!, this.container)) return this.insertHeld(entity, slot);
+    const vessel = eject(entity, slot);
+    if (!vessel) return this.say(entity.x, entity.y, "Not while it is running.");
+    if (this.held.solution.volume > 0) {
+      const free = [[0, -1], [1, 0], [-1, 0], [0, 1]].map(([dx, dy]) => [entity.x + dx, entity.y + dy]).find(([x, y]) => this.world.isOpen(x, y) && !this.world.allAt(x, y).some((e) => e.isVessel || e.isMachine));
+      if (free) this.putDown(free[0], free[1]);
+    }
+    this.take(vessel);
+    this.mark(entity);
+  }
+
+  /** After something was done by hand: says why it didn't work, and remembers what the machine holds now. */
+  worked(entity: Entity, refusal: Refusal, own = false): void {
+    if (refusal) this.say(entity.x, entity.y, REFUSALS[refusal] ?? loc(refusal));
+    this.mark(entity, own);
+  }
+
+  private spotOf({ proto, x, y }: Entity): string { return spot({ p: proto, x, y }); }
+
+  /** Keeps what is in a piece now as what it starts with. `own`: also what is in its own tank, which pipes fill too. */
+  private mark(entity: Entity, own = false): void {
+    const key = this.spotOf(entity);
+    const now = startOf(entity.save()) ?? {};
+    const s = own ? now.s : this.starts.get(key)?.s;
+    const start = startOf({ ...now, s });
+    if (start) this.starts.set(key, start);
+    else this.starts.delete(key);
+    this.edits++;
+  }
+
+  private tellPoured(entity: Entity, before: Solution, after: Solution): void {
+    for (const { id, amount } of before.contents) {
+      const gone = amount - after.amountOf(id);
+      if (gone > 0) this.flow.poured(entity, id, gone);
+    }
   }
 
   fillHeld(id: string, amount: number): void {
@@ -235,7 +407,14 @@ export class Game {
   useContainer(entity: Entity): boolean {
     const { comps } = entity.def;
     const { x, y } = entity;
-    if (comps.PlumbingInput) {
+    if (entity.isVessel) this.pourVessel(entity);
+    else if (entity.beaker) {
+      if (!accepts(entity.beaker, this.container)) {
+        this.say(x, y, `A ${this.held.name} doesn't go in there.`);
+        return false;
+      }
+      this.insertHeld(entity, [...entity.slots].find(([, s]) => s === entity.beaker)![0]);
+    } else if (comps.PlumbingInput) {
       if (this.held.solution.volume <= 0) return false;
       const before = this.held.solution.clone();
       const amount = this.world.pour(entity, this.held);
@@ -259,7 +438,7 @@ export class Game {
   /** Keeps what was just poured in, for the flow and for running it again from the start. */
   private keepPoured(entity: Entity, before: Solution): void {
     const key = spot({ p: entity.proto, x: entity.x, y: entity.y });
-    const start = this.starts.get(key) ?? {};
+    const start = this.starts.get(key)?.s ?? {};
     const input = start.input ?? { contents: [], temperature: before.temperature };
     const poured = new Map(input.contents);
     for (const { id, amount } of before.contents) {
@@ -268,7 +447,7 @@ export class Game {
       poured.set(id, (poured.get(id) ?? 0) + gone);
       this.flow.poured(entity, id, gone);
     }
-    this.starts.set(key, { ...start, input: { ...input, contents: [...poured] } });
+    this.starts.set(key, { s: { ...start, input: { ...input, contents: [...poured] } } });
   }
 
   dump(entity: Entity): void {
@@ -303,7 +482,10 @@ export class Game {
 
   load(saved: object[], site: Site | null = null): void {
     this.starts.clear();
-    for (const piece of saved as any[]) if (piece.s) this.starts.set(spot(piece), piece.s);
+    for (const piece of saved as any[]) {
+      const start = startOf(piece);
+      if (start) this.starts.set(spot(piece), start);
+    }
     this.undoable = [];
     this.redoable = [];
     this.replace(saved, site);
@@ -319,8 +501,8 @@ export class Game {
   snapshot(): object[] {
     return this.world.save().map((piece: any) => {
       const start = this.starts.get(spot(piece));
-      const { s: _s, ...rest } = piece;
-      return start ? { ...rest, s: start } : rest;
+      const { s: _s, v: _v, di: _di, gr: _gr, ...rest } = piece;
+      return { ...rest, ...start };
     });
   }
 

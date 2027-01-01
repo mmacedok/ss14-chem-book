@@ -1,4 +1,4 @@
-import { entities, loc, maxCharges, reagents, recipes, source, type Recipe } from "../engine/data.ts";
+import { entities, loc, machines, maxCharges, reagents, recipes, source, type Machine, type Recipe } from "../engine/data.ts";
 import type { Entity } from "../engine/entity.ts";
 import { fromInt } from "../engine/fixed.ts";
 import { LAYER_NAMES, MODES, type Mode } from "../engine/rpld.ts";
@@ -8,7 +8,8 @@ import { button, h, refresh, units } from "./dom.ts";
 import { EXAMPLES } from "./examples.ts";
 import { explain } from "./explain.ts";
 import { FlowPanel } from "./flow-panel.ts";
-import { CONTAINERS, DECONSTRUCT, Game, labelOf, recipeOf, TRANSFER_AMOUNTS, type Tool } from "./game.ts";
+import { chances } from "./chances.ts";
+import { CONTAINERS, DECONSTRUCT, Game, labelOf, recipeOf, TRANSFER_AMOUNTS, type Device, type Tool } from "./game.ts";
 import { LessonPanel } from "./lesson-panel.ts";
 import { layerOf, LESSONS, pieceIds, sameWay, type Lesson } from "./lessons.ts";
 import {
@@ -17,7 +18,9 @@ import {
 } from "./library.ts";
 import { mapsWindow, siteOf } from "./maps.ts";
 import { containerPicture, describe, findReagent, hasWindow, openMachine, reagentPicker } from "./machine-windows.ts";
-import { iconOf, RadialMenu } from "./radial.ts";
+import { iconOf, machineArt, RadialMenu } from "./radial.ts";
+import { vesselPicture } from "./bench-windows.ts";
+import { Solution } from "../engine/solution.ts";
 import { decode, encode, keep, kept, type Build } from "./share.ts";
 import { icon, loadSheets, picture } from "./sheet.ts";
 import { View, type Aim, type Clear } from "./view.ts";
@@ -27,6 +30,8 @@ import "./style.css";
 
 const DEFAULT_SLOTS = ["DuctStraight", "DuctBend", "DuctTJunction", "DuctFourway", "Input", "Output", "Synthesizer", "Reactor", "PillPress"]
   .map((id) => `PlumbingRpld${id}`);
+const DEFAULT_MACHINES = ["ChemDispenser", "ChemMaster", "ChemistryHotplate", "MachineCentrifuge", "MachineElectrolysisUnit", "KitchenReagentGrinder", "ReagentGrinderIndustrial", "BaseGasCondenser", "BoozeDispenser"];
+const machineOf = (id: string): Machine | undefined => machines.find((m) => m.id === id);
 const LONG_PRESS = 450;
 const TAP_SLACK = 8;
 /** How far from a sprite's pixels a click still counts, in sprite pixels */
@@ -42,6 +47,8 @@ game.gun.unlimited = saved?.unlimited ?? false;
 // A finger can't aim at the dots of free mode.
 if (matchMedia("(pointer: coarse)").matches) game.gun.mode = "primary";
 let slots = DEFAULT_SLOTS.map((id, i) => recipeOf(saved?.slots?.[i] ?? id) ?? recipeOf(id)!);
+/** The machines in the bar while the machine menu is in use */
+const machineSlots = DEFAULT_MACHINES.map((id, i) => machineOf(saved?.machines?.[i] ?? id) ?? machineOf(id)!);
 /** The sandbox as it was left, while a lesson is on the floor */
 let sandbox: { build: Build; site: Site | null; slots: Recipe[]; unlimited: boolean; mode: Mode } | null = null;
 
@@ -53,7 +60,8 @@ game.onSound = (sound) => sounds.play(sound);
 const layer = h("div", { className: "windows" });
 layer.addEventListener("click", (e) => { if ((e.target as HTMLElement).closest("button, input[type=checkbox]")) sounds.play("click"); });
 const windows = new Windows(layer);
-const radial = new RadialMenu(page, pickRecipe);
+const radial = new RadialMenu(page, pickRecipe, pickMachine);
+game.onMixed = (text, entity) => (entity ? game.say(entity.x, entity.y, text) : notice(text));
 const side = h("div", { className: "side" });
 const flowPanel = new FlowPanel(game, look, () => lessons.fold(true));
 const lessons: LessonPanel = new LessonPanel(game, saved?.done ?? [], openLesson, () => flowPanel.fold(true));
@@ -76,6 +84,22 @@ function pickRecipe(recipe: Recipe): void {
   notice(text);
 }
 
+function pickMachine(machine: Machine | null): void {
+  if (machine && !machineSlots.includes(machine)) {
+    const current = machineSlots.indexOf(game.placer.machine);
+    machineSlots[current >= 0 && game.tool === "machines" && !game.placer.removing ? current : machineSlots.length - 1] = machine;
+  }
+  game.chooseMachine(machine);
+  notice(machine ? `Machine menu: now placing the ${entities[machine.id].name}` : "Machine menu: now taking machines away");
+}
+
+/** The pieces on the bar belong to the RPLD or to the machine menu, whichever was used last. */
+function pickSlot(digit: number): void {
+  if (game.device === "machines") return digit === 0 ? game.chooseMachine(null) : void (machineSlots[digit - 1] && game.chooseMachine(machineSlots[digit - 1]));
+  if (digit === 0) return game.choose(DECONSTRUCT);
+  if (slots[digit - 1]) game.choose(slots[digit - 1]);
+}
+
 function take(tool: Tool): void {
   if (tool === "container" && game.tool === "container") openContainer();
   game.tool = tool;
@@ -90,7 +114,8 @@ function switchMode(): void {
 }
 
 function turnGhost(): void {
-  game.gun.turns = (game.gun.turns + 3) % 4; // clockwise, like the game's middle click
+  if (game.tool === "machines") game.placer.turns = (game.placer.turns + 3) % 4;
+  else   game.gun.turns = (game.gun.turns + 3) % 4; // clockwise, like the game's middle click
   game.edits++;
 }
 
@@ -163,8 +188,10 @@ const openLearn = (): void => windows.show("learn", "Learn", [420, 300], () => (
 function act(aim: Aim): void {
   if (game.tool === "rpld") return game.build(aim.x, aim.y, game.gun.layerFor(aim.dx, aim.dy), view.under(aim)[0] ?? null);
   const target = view.near(aim);
+  if (game.tool === "machines") return game.place(aim.x, aim.y, target);
   if (!target) {
     game.selected = null;
+    if (game.tool === "container") game.putDown(aim.x, aim.y);
     return;
   }
   if (game.tool === "plunger") return game.usePlunger(target);
@@ -194,7 +221,9 @@ function openMenu(aim: Aim, sx: number, sy: number): void {
     verb("Examine", () => examine(e)),
     hasWindow(e) && verb("Open", () => open(e)),
     e.hasLayer && h("div", { className: "row" }, ...LAYER_NAMES.map((name, layer) => layer !== e.nodes[0].layer && verb(name, () => game.changeLayer(e, layer)))),
-    !e.isDuct && verb("Turn", () => game.rotate(e, -1)),
+    !e.isDuct && !e.isVessel && verb("Turn", () => game.rotate(e, -1)),
+    e.isVessel && verb("Pick up", () => game.pickUp(e)),
+    e.isVessel && verb("Stir", () => game.mix("Stir", e)),
     e.def.comps.DumpableSolution && game.held.solution.volume > 0 && verb(loc("drain-component-empty-verb-inhand", { object: game.held.name }), () => game.dump(e)),
   )), puddle && h("div", { className: "entry" }, h("b", {}, `puddle (${units(puddle.solution.volume)}u)`), verb("Mop up", () => game.world.puddles.remove(puddle))));
   menu.id = "menu";
@@ -207,6 +236,7 @@ const closeMenu = (): void => document.querySelector("#menu")?.remove();
 
 // --- Pointer: mouse like the game, fingers for phones ---
 
+const builds = (tool: Tool): boolean => tool === "rpld" || tool === "machines";
 const fingers = new Map<number, [number, number]>();
 let press: { sx: number; sy: number; moved: boolean; button: number; timer: number } | null = null;
 let pinch = 0;
@@ -234,12 +264,12 @@ canvas.addEventListener("pointerdown", (e) => {
   }
   if (e.button === 1) {
     e.preventDefault();
-    if (game.tool === "rpld") e.ctrlKey ? flipGhost() : turnGhost();
+    if (game.tool === "rpld" || game.tool === "machines") e.ctrlKey && game.tool === "rpld" ? flipGhost() : turnGhost();
     return;
   }
   const aim = view.aimAt(...pointer, MOUSE_REACH);
   if (e.button === 0 && e.shiftKey) return void (view.under(aim)[0] && examine(view.under(aim)[0]));
-  if (e.button === 0 && game.tool === "rpld") return act(aim);
+  if (e.button === 0 && builds(game.tool)) return act(aim);
   press = { sx: e.clientX, sy: e.clientY, moved: false, button: e.button, timer: 0 };
 });
 
@@ -277,7 +307,7 @@ function release(e: PointerEvent): void {
   if (done.moved || e.type === "pointercancel") return;
   const aim = view.aimAt(e.clientX, e.clientY, touch ? FINGER_REACH : MOUSE_REACH);
   if (done.button === 2) return openMenu(aim, e.clientX, e.clientY);
-  if (!touch || game.tool !== "rpld") return act(aim);
+  if (!touch || !builds(game.tool)) return act(aim);
   if (pinned?.x === aim.x && pinned.y === aim.y) confirmPin();
   else pinned = aim;
 }
@@ -309,13 +339,14 @@ window.addEventListener("keydown", (e) => {
   held.add(e.code);
   if (e.repeat) return;
   const digit = /^Digit([1-9])$/.exec(e.code);
-  if (digit) return void (slots[Number(digit[1]) - 1] && game.choose(slots[Number(digit[1]) - 1]));
+  if (digit) return pickSlot(Number(digit[1]));
   const hovered = () => view.near(view.aimAt(...pointer, MOUSE_REACH));
   switch (e.code) {
-    case "KeyZ": e.preventDefault(); return e.altKey ? switchMode() : openRadial(...pointer);
+    case "KeyZ": e.preventDefault(); return e.altKey ? switchMode() : openRadial(...pointer, "rpld");
+    case "KeyG": e.preventDefault(); return openRadial(...pointer, "machines");
     case "KeyR": { const target = hovered(); return void (target && game.rotate(target, e.shiftKey ? 1 : -1)); }
     case "KeyE": { const target = hovered(); return void (target && open(target)); }
-    case "Digit0": return game.choose(DECONSTRUCT);
+    case "Digit0": return pickSlot(0);
     case "KeyX": return take("hand");
     case "KeyC": return take("container");
     case "KeyV": return take("plunger");
@@ -344,9 +375,9 @@ function walk(seconds: number): void {
 
 // --- Bars and panels ---
 
-function openRadial(x: number, y: number): void {
+function openRadial(x: number, y: number, device: Device): void {
   closeMenu();
-  radial.open(x, y);
+  radial.open(x, y, device);
 }
 
 const speedButtons = [[0, "Pause"], [1, "1×"], [4, "4×"], [16, "16×"]].map(([speed, label]) =>
@@ -394,9 +425,11 @@ const containerSlot = toolSlot("container", "Container", "C");
 const plunger = toolSlot("plunger", "Plunger", "V", picture(64, { name: "plunger/plunger" }));
 const screwdriver = toolSlot("screwdriver", "Screwdriver", "B", picture(64, { name: "screwdriver/screwdriver", color: "#d05050" }, { name: "screwdriver/screwdriver-screwybits" }));
 const pieces = h("div", { className: "pieces" });
-const bar = h("div", { className: "bar" }, h("div", { className: "pieces" }, hand, containerSlot, plunger, screwdriver),
-  h("button", { type: "button", className: "slot", title: "RPLD menu (Z)", ariaLabel: "RPLD menu", onclick: () => openRadial(window.innerWidth / 2, window.innerHeight / 2) },
-    picture(64, { name: "rpld/icon" }), h("kbd", {}, "Z")), pieces);
+const menuSlot = (device: Device, title: string, key: string, art: HTMLElement) => h("button", {
+  type: "button", className: "slot", title: `${title} (${key})`, ariaLabel: title, data: { device }, onclick: () => openRadial(window.innerWidth / 2, window.innerHeight / 2, device),
+}, art, h("kbd", {}, key));
+const menus = [menuSlot("rpld", "RPLD menu", "Z", picture(64, { name: "rpld/icon" })), menuSlot("machines", "Machine menu", "G", picture(64, { name: "board/medical" }))];
+const bar = h("div", { className: "bar" }, h("div", { className: "pieces" }, hand, containerSlot, plunger, screwdriver), h("div", { className: "pieces" }, ...menus), pieces);
 const status = h("div", { className: "status" });
 const dock = h("footer", { className: "dock" }, status, bar);
 const inspector = h("aside", { className: "inspector", hidden: true });
@@ -430,12 +463,21 @@ function drawBar(): void {
     slot.classList.toggle("wanted", slot.dataset.tool === wanted);
   }
   containerSlot.replaceChildren(containerPicture(game, 64), h("kbd", {}, "C"));
-  pieces.replaceChildren(...[...slots, DECONSTRUCT].map((recipe) => [recipe, recipe === DECONSTRUCT ? 0 : slots.indexOf(recipe) + 1] as const).map(([recipe, key]) => h("button", {
+  for (const menu of menus) menu.classList.toggle("open", menu.dataset.device === game.device);
+  if (game.device === "machines" && !(wanted && typeof wanted === "object")) pieces.replaceChildren(...[...machineSlots, null].map((machine, i) => {
+    const label = machine ? entities[machine.id].name : "Take away";
+    const active = tool === "machines" && (machine ? !game.placer.removing && game.placer.machine === machine : game.placer.removing);
+    return h("button", {
+      type: "button", className: active ? "slot active" : "slot", title: `${label} (${machine ? i + 1 : 0})`, ariaLabel: label,
+      onclick: () => { pinned = null; game.chooseMachine(machine); },
+    }, machine ? machineArt(machine.id, 64) : icon("deconstruct", 64), h("kbd", {}, String(machine ? i + 1 : 0)));
+  }));
+  else pieces.replaceChildren(...[...slots, DECONSTRUCT].map((recipe) => [recipe, recipe === DECONSTRUCT ? 0 : slots.indexOf(recipe) + 1] as const).map(([recipe, key]) => h("button", {
     type: "button", className: tool === "rpld" && gun.recipe === recipe ? "slot active" : recipe === wanted ? "slot wanted" : "slot",
     title: `${labelOf(recipe)} (${key})`, ariaLabel: labelOf(recipe),
     onclick: () => { pinned = null; game.choose(recipe); },
   }, icon(iconOf(recipe), recipe === DECONSTRUCT ? 64 : 128), h("kbd", {}, String(key)))));
-  if (tool === "rpld") pieces.querySelector(".active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  if (builds(tool)) pieces.querySelector(".active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   if (tool === "rpld") {
     const mode = button(loc("rcd-item-status-mode", { mode: loc(`rcd-rpd-mode-${gun.mode}`) }), switchMode);
     mode.title = "Change duct layer (T or Alt + Z)";
@@ -452,13 +494,21 @@ function drawBar(): void {
       ...(gun.unlimited || gun.charges === maxCharges ? [] : [button("Refill", () => { gun.charges = maxCharges; game.edits++; })]),
       h("label", {}, h("input", { type: "checkbox", checked: gun.unlimited, onchange: (e) => { gun.unlimited = (e.target as HTMLInputElement).checked; game.edits++; } }), "Unlimited"),
     );
+  } else if (tool === "machines") {
+    const { placer } = game;
+    const turn = button("Turn", turnGhost);
+    turn.title = "Middle click";
+    status.replaceChildren(
+      h("span", { className: "name piece" }, placer.removing ? "Take away" : entities[placer.machine.id].name), ...(placer.canTurn ? [turn] : []),
+      h("span", { className: "charges" }, placer.removing ? "Takes away what this menu placed" : "Not made with the RPLD, so it takes no charges"));
   } else if (tool === "container") {
     const { solution, name, transfer } = game.held;
     const amount = h("select", { ariaLabel: "Transfer amount", onchange: () => { game.held.transfer = fromInt(Number(amount.value)); } },
-      ...TRANSFER_AMOUNTS.map((n) => h("option", { value: String(n), selected: fromInt(n) === transfer }, `Transfer ${n}u`)));
-    status.replaceChildren(h("span", { className: "name" }, `${name} ${units(solution.volume)}/${units(solution.maxVolume)}u`), amount, button("Fill or change", openContainer));
+      ...TRANSFER_AMOUNTS.filter((n) => n >= game.container.least && n <= game.container.most).map((n) => h("option", { value: String(n), selected: fromInt(n) === transfer }, `Transfer ${n}u`)));
+    status.replaceChildren(h("span", { className: "name" }, `${name} ${units(solution.volume)}/${units(solution.maxVolume)}u${solution.volume ? ` at ${solution.temperature.toFixed(0)} K` : ""}`), amount, button("Fill or change", openContainer),
+      ...(solution.volume ? [button("Stir", () => game.mix("Stir")), ...(game.container.shakes ? [button("Shake", () => game.mix("Shake"))] : [])] : []));
   } else {
-    status.replaceChildren(h("span", { className: "name" }, tool === "hand" ? "Empty hand: select a machine to open it" : tool === "plunger" ? "Plunger: empties a machine onto the floor" : "Screwdriver: moves a built duct to the next layer"));
+    status.replaceChildren(h("span", { className: "name" }, tool === "hand" ? "Empty hand: select a machine or a container to open it" : tool === "plunger" ? "Plunger: empties a machine onto the floor" : "Screwdriver: moves a built duct to the next layer"));
   }
 }
 
@@ -467,18 +517,19 @@ function drawInspector(): void {
   inspector.hidden = !entity;
   if (!entity) return;
   const notes = explain(entity, game.world);
-  const solutions = [...entity.solutions];
+  const solutions = entity.holding;
   const state = JSON.stringify([entity.id, entity.turns, notes, solutions.map(([, s]) => [s.contents, s.volume ? s.temperature.toFixed(1) : 0])]);
   refresh(inspector, state, () => [
     h("header", {}, h("b", {}, entity.def.name), h("button", { type: "button", className: "close", title: "Close", ariaLabel: "Close details", onclick: () => { game.selected = null; } })),
-    h("p", { className: "muted" }, describe(entity)),
+    describe(entity) && h("p", { className: "muted" }, describe(entity)),
     ...notes.map((n) => h("p", { className: `note ${n.kind}` }, n.text)),
     ...solutions.map(([name, s]) => h("div", { className: "solution" },
       h("div", { className: "line" }, h("span", { className: "grow" }, name), `${units(s.volume)}/${units(s.maxVolume)}u${s.volume ? ` at ${s.temperature.toFixed(1)} K` : ""}`),
       h("div", { className: "progress thin" }, ...s.contents.map((q) => h("div", { style: `width:${(q.amount / s.maxVolume) * 100}%;background:${reagents[q.id].color}` }))),
       ...s.contents.map((q) => h("div", { className: "line" }, h("i", { className: "chip", style: `background:${reagents[q.id].color}` }), h("span", { className: "grow" }, reagents[q.id].name), `${units(q.amount)}u`)))),
     h("div", { className: "row" }, hasWindow(entity) && button("Open", () => open(entity)),
-      !entity.isDuct && button("Turn", () => game.rotate(entity, -1))),
+      !entity.isDuct && !entity.isVessel && button("Turn", () => game.rotate(entity, -1)),
+      entity.isVessel && button("Pick up", () => game.pickUp(entity))),
   ]);
 }
 
@@ -502,14 +553,14 @@ function openContainer(): void {
         const { solution } = game.held;
         refresh(kinds, game.container.id, () => CONTAINERS.map((c) => h("button", {
           type: "button", className: c === game.container ? "pressed" : "", onclick: () => game.hold(c),
-        }, picture(40, { name: c.empty }), h("span", {}, `${c.name} ${c.units}u`))));
-        refresh(contents, JSON.stringify(solution.contents), () => solution.contents.length
-          ? solution.contents.map((q) => h("div", { className: "line" }, h("i", { className: "chip", style: `background:${reagents[q.id].color}` }), h("span", { className: "grow" }, reagents[q.id].name), `${units(q.amount)}u`))
+        }, vesselPicture(c, new Solution(), 40), h("span", {}, `${c.name} ${c.units}u`))));
+        refresh(contents, JSON.stringify([solution.contents, solution.temperature.toFixed(1)]), () => solution.contents.length
+          ? [...chances(solution).map((text) => h("p", { className: "note wait" }, text)), ...solution.contents.map((q) => h("div", { className: "line" }, h("i", { className: "chip", style: `background:${reagents[q.id].color}` }), h("span", { className: "grow" }, reagents[q.id].name), `${units(q.amount)}u`))]
           : [h("div", { className: "muted" }, "Empty")]);
       },
       body: h("div", { className: "stack" }, kinds, h("h3", {}, "Add Reagent"),
         h("div", { className: "row" }, picker.input, amount, button("Add", add)), picker.list, contents,
-        button("Empty it", () => { game.held.solution.clear(); game.edits++; })),
+        h("div", { className: "row" }, button("Stir", () => game.mix("Stir")), button("Empty it", () => { game.held.solution.clear(); game.edits++; }))),
     };
   });
 }
@@ -794,12 +845,12 @@ function openBuilds(initialTab: BuildsTab = "community"): void {
 function openHelp(): void {
   const keys: [string, string][] = isPhone() ? [
     ["One finger", "Move the camera"], ["Two fingers", "Zoom"], ["Tap", "Preview the piece; tap again to place it"],
-    ["Hold", "List everything on a tile"], ["RPLD icon", "All pieces, in the game's radial menu"],
+    ["Hold", "List everything on a tile"], ["RPLD icon", "All its pieces, in the game's radial menu"], ["Board icon", "The machines that the RPLD doesn't make"],
   ] : [
     ["Left click", "Place the piece, or use what you hold"], ["Middle click", "Turn the piece in hand"], ["Ctrl + middle click", "Flip it (filter only)"],
-    ["Z", "RPLD radial menu"], ["T or Alt + Z", "Duct layer: Primary, Secondary, Tertiary, Free"], ["R / Shift + R", "Turn the machine under the pointer"],
+    ["Z", "RPLD radial menu"], ["G", "Machine menu: what the RPLD doesn't make"], ["T or Alt + Z", "Duct layer: Primary, Secondary, Tertiary, Free"], ["R / Shift + R", "Turn the machine under the pointer"],
     ["E", "Open the machine under the pointer"], ["Shift + click", "Examine"], ["Right click", "List everything on a tile"],
-    ["1 to 9, 0", "Pieces in the bar, deconstruct"], ["X, C, V, B", "Empty hand, container, plunger, screwdriver"],
+    ["1 to 9, 0", "Pieces in the bar, take away"], ["X, C, V, B", "Empty hand, container, plunger, screwdriver"],
     ["W A S D, right drag", "Move the camera"], ["Wheel", "Zoom"], ["F", "Show the whole build"], ["Q", "Follow the flow"], ["Space", "Pause"], ["Ctrl + Z, Ctrl + Y", "Undo, redo"],
   ];
   windows.show("help", "How it works", [460, 300], () => ({
@@ -808,10 +859,12 @@ function openHelp(): void {
       h("p", {}, "Press Flow to watch every chemical on its way and see what is wrong with a build. A duct never holds anything in the game: the drops are slowed down so you can follow them."),
       h("p", {}, "Changing what a synthesizer or filter handles doesn't empty it. What it already held stays inside and blocks it, until you empty it with the plunger or press Run again in a lesson."),
       h("p", {}, "Each side of a machine joins the oldest piece on the tile next to it. If a duct has to run under a machine, place the duct first."),
+      h("p", {}, "The RPLD only holds what it makes in the game. Dispensers, ChemMasters, grinders, the hotplate, the centrifuge, the electrolysis unit and the gas condenser have their own menu. A dispenser or ChemMaster gives the pipes what is in its beaker once you open its valve."),
+      h("p", {}, "To mix by hand, hold a container and use it on an empty tile: it stands there and you get a new one. Use the one in your hand on it to pour. Stir has the spoon for what needs it, and the shaker can be shaken."),
       h("p", {}, "Clean spills, on top, mops up every puddle. In a round, a plumbing drain soaks up the puddles within 2.5 tiles. It is in the RPLD menu."),
       h("dl", {}, ...keys.flatMap(([key, what]) => [h("dt", {}, key), h("dd", {}, what)])),
       h("hr"), h("h3", {}, "Different from a round"),
-      h("p", {}, "You reach everything from anywhere, containers fill for free, deconstructing is instant instead of taking two seconds and takes away the furniture of a station too, the screwdriver is instant instead of taking one, and one switch powers every machine. Explosions, smoke and gas are only announced."),
+      h("p", {}, "You reach everything from anywhere, containers and machines cost nothing, stirring is instant, deconstructing is instant instead of taking two seconds and takes away the furniture of a station too, the screwdriver is instant instead of taking one, and one switch powers every machine. Explosions, smoke and gas are only announced."),
       h("p", { className: "muted" }, `Rules from Starlight ${source.commit.slice(0, 7)}, ${source.date}. `, h("a", { href: "credits.html" }, "Credits and licences"))),
   }));
 }
@@ -873,7 +926,7 @@ function frame(time: number): void {
   game.advance(seconds);
   view.pinned = pinned !== null;
   view.aim = pinned ?? (hovering && !radial.isOpen && !press?.moved ? view.aimAt(...pointer, MOUSE_REACH) : null);
-  canvas.style.cursor = press?.moved ? "grabbing" : game.tool === "rpld" ? "crosshair" : "default";
+  canvas.style.cursor = press?.moved ? "grabbing" : builds(game.tool) ? "crosshair" : "default";
   view.draw();
   sinceUpdate += seconds;
   sinceSave += seconds;
@@ -901,7 +954,7 @@ function frame(time: number): void {
 function save(): void {
   const now = { build: game.save(true), slots, unlimited: game.gun.unlimited };
   const { build, slots: bar, unlimited } = sandbox ?? now;
-  keep({ build, before, slots: bar.map((r) => r.id), unlimited, muted: !sounds.on, done: [...lessons.done], ...(lessons.lesson && { lesson: { id: lessons.lesson.id, build: now.build.pieces } }) });
+  keep({ build, before, slots: bar.map((r) => r.id), machines: machineSlots.map((m) => m.id), unlimited, muted: !sounds.on, done: [...lessons.done], ...(lessons.lesson && { lesson: { id: lessons.lesson.id, build: now.build.pieces } }) });
 }
 document.addEventListener("visibilitychange", () => document.hidden && save());
 requestAnimationFrame(frame);

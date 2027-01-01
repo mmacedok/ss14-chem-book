@@ -1,5 +1,5 @@
 /** Computes RPLD charge costs, parts breakdown, inputs, and simulated outputs for a saved build. */
-import { entities, maxCharges, reagents, recipes, type Recipe } from "./data.ts";
+import { entities, machines, maxCharges, reagents, recipes, vesselKinds, type Recipe } from "./data.ts";
 import { World } from "./world.ts";
 
 export interface BuildSummary {
@@ -22,6 +22,8 @@ export interface BuildSummary {
   /** True when the headless simulation produced output in a dispenser/output/pill press/tank */
   verified: boolean;
 }
+
+const BY_HAND = new Set(machines.map((m) => m.id));
 
 const INPUT_PROTOS = new Set([
   "PlumbingInput",
@@ -63,7 +65,7 @@ export function summarize(build: object[], simSeconds = 90): BuildSummary {
   }
 
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-  let charges = 0, machines = 0, ducts = 0;
+  let charges = 0, built = 0, ducts = 0;
   const partMap = new Map<string, { count: number; cost: number; isDuct: boolean }>();
   const synthSet = new Set<string>();
   const inputCents = new Map<string, number>();
@@ -76,12 +78,14 @@ export function summarize(build: object[], simSeconds = 90): BuildSummary {
     maxY = Math.max(maxY, s.y);
 
     const recipe = recipeForProto(s.p);
-    const cost = recipe?.cost ?? 1;
+    // The RPLD doesn't make these, and beakers on the floor are no part of the build.
+    const loose = vesselKinds.has(s.p);
+    const cost = BY_HAND.has(s.p) || loose ? 0 : recipe?.cost ?? 1;
     charges += cost;
 
     const duct = isDuctProto(s.p);
     if (duct) ducts++;
-    else machines++;
+    else if (!loose) built++;
 
     const label = partName(s.p, recipe);
     const prev = partMap.get(label);
@@ -96,8 +100,9 @@ export function summarize(build: object[], simSeconds = 90): BuildSummary {
         if (Array.isArray(pair) && typeof pair[0] === "string") reactorTargets.add(pair[0]);
       }
     }
-    if (INPUT_PROTOS.has(s.p) && s.s && typeof s.s === "object") {
-      for (const sol of Object.values(s.s) as any[]) {
+    const inside = Object.values(s.v ?? {}).map((v: any) => v?.s);
+    if (inside.length || (INPUT_PROTOS.has(s.p) && s.s && typeof s.s === "object")) {
+      for (const sol of [...inside, ...(INPUT_PROTOS.has(s.p) ? Object.values(s.s ?? {}) : [])] as any[]) {
         if (!Array.isArray(sol?.contents)) continue;
         for (const pair of sol.contents) {
           if (Array.isArray(pair) && typeof pair[0] === "string" && Number.isFinite(pair[1])) {
@@ -146,6 +151,8 @@ export function summarize(build: object[], simSeconds = 90): BuildSummary {
       for (const pill of entity.press.made) {
         for (const q of pill.contents.contents) addVol(primary, q.id, q.amount);
       }
+    } else if (entity.master) {
+      for (const q of entity.solution("buffer").contents) addVol(primary, q.id, q.amount);
     } else if (entity.proto === "PlumbingTank" || entity.proto === "PlumbingBuffer") {
       const sol = entity.solutions.values().next().value;
       if (sol) {
@@ -184,7 +191,7 @@ export function summarize(build: object[], simSeconds = 90): BuildSummary {
     width: maxX - minX + 1,
     height: maxY - minY + 1,
     pieces: valid.length,
-    machines,
+    machines: built,
     ducts,
     parts,
     makes,

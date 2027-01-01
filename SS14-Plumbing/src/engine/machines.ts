@@ -18,7 +18,7 @@ export function outletsOf(net: Net, puller: Entity): Source[] {
   const found: Source[] = [];
   for (const { owner, name } of net.nodes) {
     const entity = owner as Entity;
-    if (entity !== puller && entity.outlet?.names.includes(name)) found.push({ owner: entity, node: name });
+    if (entity !== puller && entity.outlet?.enabled && entity.outlet.names.includes(name)) found.push({ owner: entity, node: name });
   }
   return found;
 }

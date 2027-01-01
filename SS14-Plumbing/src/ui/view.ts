@@ -309,7 +309,8 @@ export class View {
     const [left, top, size] = this.tile(x, y);
     const pixel = size / PIXELS;
     for (const l of layers) {
-      drawSprite(this.ctx, l.sprite, left + l.dx * pixel, top + l.dy * pixel, size, l.dir, this.game.now, l.color);
+      const shake = l.jitters ? Math.sin(this.game.now * 90) * pixel : 0;
+      drawSprite(this.ctx, l.sprite, left + l.dx * pixel + shake, top + l.dy * pixel, size, l.dir, this.game.now, l.color);
     }
   }
 
@@ -327,8 +328,9 @@ export class View {
     const { aim, ctx, game } = this;
     if (!aim) return;
     const [left, top, size] = this.tile(aim.x, aim.y);
+    if (game.tool === "machines") return this.machineGhost(aim, left, top, size);
     if (game.tool !== "rpld") {
-      if (this.near(aim)) this.frame(aim.x, aim.y, "#ffffff80");
+      if (this.near(aim) || (game.tool === "container" && game.world.isOpen(aim.x, aim.y))) this.frame(aim.x, aim.y, "#ffffff80");
       return;
     }
     const { gun, world } = game;
@@ -361,6 +363,21 @@ export class View {
     // The game previews the body alone. The coloured sides are a help for learning which way a machine faces.
     if (valid) this.layers(aim.x, aim.y, connectorsOf(proto, gun.turns, []));
     drawSprite(ctx, body.sprite, left, top, size, body.dir, 0, valid ? VALID : INVALID);
+    ctx.globalAlpha = 1;
+  }
+
+  /** The same preview for a machine from the other menu. */
+  private machineGhost(aim: Aim, left: number, top: number, size: number): void {
+    const { ctx, game: { placer, world, now } } = this;
+    const target = this.near(aim);
+    const clears = placer.removing && !target && (world.site?.furnitureAt(aim.x, aim.y) ?? null) !== null;
+    const valid = world.hasFloor(aim.x, aim.y) && (clears || placer.use(world, aim.x, aim.y, target).ok);
+    if (this.pinned) this.frame(aim.x, aim.y, valid ? "#40e040" : "#ff5050");
+    if (placer.removing) return drawSprite(ctx, "rcd/deconstructPreview", left, top, size, S, now, valid ? undefined : INVALID);
+    const body = bodyOf(placer.machine.id, placer.turns);
+    ctx.globalAlpha = 0.5;
+    if (valid) this.layers(aim.x, aim.y, connectorsOf(placer.machine.id, placer.turns, []));
+    drawSprite(ctx, body.sprite, left, top + (body.dy * size) / PIXELS, size, body.dir, 0, valid ? VALID : INVALID);
     ctx.globalAlpha = 1;
   }
 

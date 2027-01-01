@@ -4,6 +4,7 @@ import type { Entity, Pill } from "../engine/entity.ts";
 import { fromFloat, fromInt, toFloat } from "../engine/fixed.ts";
 import { condensedPerSecond, PIPE_MOLES } from "../engine/machines.ts";
 import { button, h, refresh, units } from "./dom.ts";
+import { grinderWindow, hotplateWindow, masterWindow, mixerWindow, reagentDispenserWindow, reclaimerWindow, vesselPicture, vesselWindow } from "./bench-windows.ts";
 import { leftovers } from "./explain.ts";
 import type { Game } from "./game.ts";
 import { picture } from "./sheet.ts";
@@ -319,15 +320,10 @@ function dispenserWindow(game: Game, entity: Entity): Content {
 
 /** The container in hand, filled up to its level like the game draws it. */
 export function containerPicture(game: Game, size: number): HTMLCanvasElement {
-  const { container, held: { solution } } = game;
-  const layers: { name: string; color?: string }[] = [{ name: container.empty }];
-  if (container.fill && solution.volume > 0) {
-    const level = solution.available <= 0 ? 6 : Math.ceil((solution.volume / solution.maxVolume) * 5);
-    layers.push({ name: container.fill + level, color: solution.color() });
-  }
-  return picture(size, ...layers);
+  return vesselPicture(game.container, game.held.solution, size);
 }
 
+/** With no title of its own, a window is called like its machine. */
 const WINDOWS: { has: (e: Entity) => unknown; title: string; size: [number, number]; build: (game: Game, e: Entity) => Content }[] = [
   { has: (e) => e.filter ?? e.inline, title: "plumbing-filter-window-title", size: [350, 300], build: filterWindow },
   { has: (e) => e.reactor, title: "plumbing-reactor-window-title", size: [400, 450], build: reactorWindow },
@@ -335,6 +331,13 @@ const WINDOWS: { has: (e: Entity) => unknown; title: string; size: [number, numb
   { has: (e) => e.condenser, title: "Condenser", size: [320, 260], build: condenserWindow },
   { has: (e) => e.press, title: "plumbing-pill-press-window-title", size: [430, 420], build: pressWindow },
   { has: (e) => e.maxPerReagent !== undefined, title: "plumbing-smart-dispenser-window-title", size: [640, 460], build: dispenserWindow },
+  { has: (e) => e.dispenser, title: "reagent-dispenser-bound-user-interface-title", size: [640, 460], build: reagentDispenserWindow },
+  { has: (e) => e.master, title: "", size: [600, 520], build: masterWindow },
+  { has: (e) => e.grinder, title: "grinder-menu-title", size: [480, 460], build: grinderWindow },
+  { has: (e) => e.reclaimer, title: "", size: [420, 440], build: reclaimerWindow },
+  { has: (e) => e.mixer, title: "", size: [320, 280], build: mixerWindow },
+  { has: (e) => e.heater !== undefined, title: "", size: [320, 260], build: hotplateWindow },
+  { has: (e) => e.isVessel, title: "", size: [300, 220], build: vesselWindow },
 ];
 
 export const hasWindow = (entity: Entity): boolean => WINDOWS.some((w) => w.has(entity));
@@ -354,7 +357,7 @@ function withBlockage(game: Game, entity: Entity, content: Content): Content {
 export function openMachine(windows: Windows, game: Game, entity: Entity): void {
   const found = WINDOWS.find((w) => w.has(entity));
   if (!found) return;
-  windows.show(`machine ${entity.id}`, loc(found.title), found.size, () => withBlockage(game, entity, found.build(game, entity)),
+  windows.show(`machine ${entity.id}`, found.title ? loc(found.title) : entity.def.name, found.size, () => withBlockage(game, entity, found.build(game, entity)),
     () => game.world.entities.get(entity.id) === entity);
 }
 

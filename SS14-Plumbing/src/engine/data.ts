@@ -46,15 +46,56 @@ export interface Recipe {
   hasLayers?: boolean;
 }
 
+/** A machine that the RPLD doesn't make. `ring` is where the machine menu has it. */
+export interface Machine { id: string; ring: string }
+
+/** What a container is like: a beaker, a jug, or the boxes a ChemMaster fills. */
+export interface VesselKind {
+  id: string;
+  name: string;
+  tags: string[];
+  sprite: string;
+  empty: string;
+  /** Liquid it takes, in units. Canisters and packs have none. */
+  units: number;
+  canReact: boolean;
+  /** The name of its solution in the game. Pipes only draw from the ones called "beaker". */
+  solution: string;
+  /** Does it go in a dispenser, a ChemMaster or on a hotplate? */
+  fits: boolean;
+  /** The most and least it pours at a time */
+  most: number;
+  least: number;
+  shakes: boolean;
+  /** Pictures of how full it is, or 0 */
+  levels: number;
+  fill: string;
+  /** Pills or patches that fit in it */
+  holds: number;
+}
+
+/** Something for a grinder, and what one piece of it gives. */
+export interface Grindable { id: string; name: string; grind: [string, number][]; juice: [string, number][]; stack: boolean }
+
 export const source = raw.source;
 export const gases = raw.gases as Record<string, { reagent: string; heat: number }>;
 export const reagents = raw.reagents as Record<string, Reagent>;
-export const entities = raw.entities as unknown as Record<string, EntityProto>;
-/** Not an RPLD recipe: in the game the condenser is a machine you assemble. Here it is placed like the rest, at no charge. */
-const CONDENSER: Recipe = {
-  id: "Condenser", category: "PlumbingSupply", sprite: "condenser", mode: "ConstructObject", prototype: "BaseGasCondenser", cost: 0,
+export const vessels = (raw.vessels as Partial<VesselKind>[]).map((v) => ({
+  units: 0, canReact: true, solution: "", fits: false, most: 0, least: 0, shakes: false, levels: 0, fill: "", holds: 0, ...v,
+})) as VesselKind[];
+export const vesselKinds = new Map(vessels.map((v) => [v.id, v]));
+export const grindables = new Map((raw.grindable as unknown as Grindable[]).map((g) => [g.id, g]));
+export const machines = raw.machines as Machine[];
+/** Machines, ducts, and the containers that can stand on the floor. */
+export const entities: Record<string, EntityProto> = {
+  ...raw.entities as unknown as Record<string, EntityProto>,
+  ...Object.fromEntries(vessels.filter((v) => v.units).map((v): [string, EntityProto] => [v.id, {
+    name: v.name, desc: "", nodes: [], solutions: [{ id: v.solution, maxVol: v.units, canReact: v.canReact }],
+    comps: { Vessel: {}, Sprite: { drawdepth: "Items" } },
+  }])),
 };
-export const recipes = [...raw.rpld.recipes as Recipe[], CONDENSER];
+/** What the RPLD makes. */
+export const recipes = raw.rpld.recipes as Recipe[];
 export const maxCharges = raw.rpld.charges;
 const text = raw.rpld.text as Record<string, string>;
 
@@ -78,6 +119,8 @@ export function loc(key: string, vars: Record<string, string | number> = {}): st
   const line = text[key];
   if (line === undefined) return key;
   return line
+    .replace(/\{\s*CAPITALIZE\(THE\(\$(\w+)\)\)\s*\}/g, (_, name) => `The ${vars[name]}`)
+    .replace(/\{\s*THE\(\$(\w+)\)\s*\}/g, (_, name) => `the ${vars[name]}`)
     .replace(/\{\s*MAKEPLURAL\(\$(\w+)\)\s*\}/g, (_, name) => `${vars[name]}s`)
     .replace(/\{\s*\$(\w+)\s*\}/g, (_, name) => String(vars[name] ?? ""));
 }

@@ -50,7 +50,27 @@ SPRITES: dict[str, tuple[str, tuple[str, ...]]] = {
     "Structures/Piping/Atmospherics/condenser.rsi": (
         "condenser", ("off", "on", "pipe", "trans", *(f"fill-{i}" for i in range(1, 8)))),
     "Fluids/puddle.rsi": ("puddle", tuple(f"splat{i}" for i in range(16))),
+    "Structures/dispensers.rsi": ("chem", ("industrial-off", "industrial-working")),
+    "Structures/smalldispensers.rsi": ("drinks", ("booze", "soda")),
+    "_Starlight/Structures/coffee_machine.rsi": ("drinks", ("coffee_machine",)),
+    "Structures/Machines/mixer.rsi": ("master", ("mixer_empty", "mixer_screens")),
+    "_Starlight/Structures/Machines/mixer1k.rsi": ("master", ("mixer1k_empty", "mixer1k_screens")),
+    "Structures/Machines/recycling.rsi": ("grinder", ("grinder-b0", "grinder-b1")),
+    "Structures/Machines/grinder.rsi": ("grinder", ("grinder_empty", "grinder_beaker_attached")),
+    "Structures/Machines/Medical/centrifuge.rsi": ("centrifuge", ("base", "base-spinning", "unshaded")),
+    "Structures/Machines/Medical/electrolysis.rsi": ("electrolysis", ("base", "spinning", "unshaded")),
+    "Structures/Machines/hotplate.rsi": ("hotplate", ("icon", "on")),
+    "Objects/Specific/Chemistry/vial.rsi": ("vial", ("icon_empty", *(f"fill-{i}" for i in range(1, 7)))),
+    "Objects/Specific/Chemistry/vial_mini.rsi": ("vialmini", ("icon_empty", *(f"fill-{i}" for i in range(1, 6)))),
+    "Objects/Specific/Chemistry/bottle.rsi": ("bottle", ("bottle-1", *(f"bottle-1-{i}" for i in range(1, 7)))),
+    "Objects/Consumable/Drinks/shaker.rsi": ("shaker", ("icon",)),
+    "Objects/Specific/Chemistry/pills_canister.rsi": ("canister", ("pill_canister",)),
+    "_Starlight/Objects/Specific/Chemistry/patch_pack.rsi": ("patches", ("icon",)),
+    "Objects/Misc/utensils.rsi": ("utensils", ("spoon",)),
+    "Objects/Misc/module.rsi": ("board", ("medical",)),
 }
+# Sprites drawn bigger than a tile: where the 32 pixels that hold all of their art start. The page draws them back in place.
+CROPS = {"Structures/smalldispensers.rsi": (8, 2), "_Starlight/Structures/coffee_machine.rsi": (8, 2)}
 TILES = ("plating", "lattice")
 ICON_FOLDERS = ("_Starlight/Interface/Radial/RPLD",)
 ICON_FILES = ("_Starlight/Interface/Radial/RCD/deconstruct.png",)
@@ -59,20 +79,28 @@ CHARACTERS = "".join(map(chr, range(0x20, 0x7F))) + "\u00a0°±×–—’“”
 
 
 class Sheet:
-    """A sheet of equal cells. Every sprite takes consecutive cells: all frames of south, north, east, west."""
+    """A sheet of equal cells. Every sprite takes consecutive cells: all frames of south, north, east, west.
+
+    The page shows each frame equally long, so one that stays longer is there more than once."""
 
     def __init__(self, cell: int) -> None:
         self.cell = cell
         self.cells: list[Image.Image] = []
         self.index: dict[str, list] = {}
 
-    def add(self, name: str, image: Image.Image, dirs: int = 1, delays: list[float] | None = None) -> None:
+    def add(self, name: str, image: Image.Image, dirs: int = 1, delays: list[float] | None = None,
+            size: int | None = None, corner: tuple[int, int] = (0, 0)) -> None:
+        size = size or self.cell
         frames = len(delays) if delays else 1
-        columns = image.width // self.cell
-        self.index[name] = [len(self.cells), dirs, frames, delays[0] if delays else 0]
-        for i in range(dirs * frames):
-            x, y = i % columns * self.cell, i // columns * self.cell
-            self.cells.append(image.crop((x, y, x + self.cell, y + self.cell)))
+        columns = image.width // size
+        beat = min(delays) if delays else 0
+        shown = [i for i, d in enumerate(delays) for _ in range(round(d / beat))] if delays else [0]
+        self.index[name] = [len(self.cells), dirs, len(shown), beat]
+        for turn in range(dirs):
+            for frame in shown:
+                i = turn * frames + frame
+                x, y = i % columns * size + corner[0], i // columns * size + corner[1]
+                self.cells.append(image.crop((x, y, x + self.cell, y + self.cell)))
 
     def save(self, path: Path) -> dict:
         columns = math.ceil(math.sqrt(len(self.cells)))
@@ -89,6 +117,15 @@ def read(path: Path) -> Image.Image:
     return Image.open(path).convert("RGBA")
 
 
+def check(folder: str, image: Image.Image, size: int, corner: tuple[int, int], cell: int) -> None:
+    """Nothing of a bigger sprite may fall outside of the part that is kept."""
+    for y in range(0, image.height, size):
+        for x in range(0, image.width, size):
+            box = image.crop((x, y, x + size, y + size)).getbbox()
+            if box and (box[0] < corner[0] or box[1] < corner[1] or box[2] > corner[0] + cell or box[3] > corner[1] + cell):
+                raise ValueError(f"{folder}: {box} doesn't fit in {cell} pixels from {corner}")
+
+
 def sprites() -> Sheet:
     sheet = Sheet(32)
     for folder, (prefix, states) in SPRITES.items():
@@ -98,10 +135,14 @@ def sprites() -> Sheet:
         for state in states:
             info = known[state]
             delays = info.get("delays")
-            if delays and any(d != delays[0] or len(set(d)) != 1 for d in delays):
-                raise ValueError(f"{folder}/{state}: frames with different delays")
-            sheet.add(f"{prefix}/{state}", read(rsi / f"{state}.png"), info.get("directions", 1),
-                      delays[0] if delays else None)
+            if delays and any(d != delays[0] for d in delays):
+                raise ValueError(f"{folder}/{state}: directions with different delays")
+            if delays and len(delays[0]) == 1:
+                delays = None
+            image, size, corner = read(rsi / f"{state}.png"), meta["size"]["x"], CROPS.get(folder, (0, 0))
+            if size != sheet.cell:
+                check(folder, image, size, corner, sheet.cell)
+            sheet.add(f"{prefix}/{state}", image, info.get("directions", 1), delays[0] if delays else None, size, corner)
     for tile in TILES:
         sheet.add(f"tile/{tile}", read(TEXTURES / f"Tiles/{tile}.png"))
     for button in MENU_BUTTONS:
@@ -112,8 +153,7 @@ def sprites() -> Sheet:
 def icons() -> Sheet:
     sheet = Sheet(64)
     files = [p for folder in ICON_FOLDERS for p in sorted((TEXTURES / folder).glob("*.png"))]
-    condenser = TEXTURES / "Structures/Piping/Atmospherics/condenser.rsi"
-    for name, path in [(p.stem, p) for p in files + [TEXTURES / f for f in ICON_FILES]] + [("condenser", condenser / "off.png")]:
+    for name, path in [(p.stem, p) for p in files + [TEXTURES / f for f in ICON_FILES]]:
         image = read(path)
         sheet.add(name, image if image.size == (64, 64) else image.resize((64, 64), Image.Resampling.NEAREST))
     return sheet

@@ -1,11 +1,12 @@
 import { entities, reagents, type Effect, type Reaction } from "./data.ts";
-import { Entity, type Synthesizer } from "./entity.ts";
+import { Entity, type Battery } from "./entity.ts";
+import { powerLost, updateBench } from "./bench.ts";
 import { type Cents } from "./fixed.ts";
 import { updateDevice, updateDrain } from "./machines.ts";
 import { LAYER_NAMES } from "./rpld.ts";
 import { NodeGraph, type PlumbingNode } from "./nodes.ts";
 import { Puddles } from "./puddles.ts";
-import { addReagent, addWhole, type Watch } from "./reactions.ts";
+import { addReagent, addWhole, updateChemicals, type Watch } from "./reactions.ts";
 import type { Site } from "./site.ts";
 import type { Quantity, Solution } from "./solution.ts";
 
@@ -35,7 +36,7 @@ export interface Held { name: string; solution: Solution; transfer: Cents | null
 
 export class World {
   time = 0;
-  /** Is there an APC? Only the reactor's heater and the synthesizer's charger care. */
+  /** Is there an APC? Some machines never ask. */
   powered = true;
   readonly entities = new Map<number, Entity>();
   readonly puddles = new Puddles(this);
@@ -79,7 +80,7 @@ export class World {
     const entity = new Entity(this.nextId++, proto, x, y, turns);
     entity.anchored = anchored;
     if (saved) entity.restore(saved);
-    if (entity.synth) entity.synth.battery.updated = this.time;
+    for (const { battery } of this.batteries(entity)) battery.updated = this.time;
     if (entity.drain) entity.drain.next = this.time + Math.floor(this.random() * SECOND);
     this.entities.set(entity.id, entity);
     if (entity.anchored) {
@@ -141,6 +142,7 @@ export class World {
       entity.nextUpdate = this.time + entity.interval! * SECOND;
       updateDevice(entity, this);
     }
+    for (const entity of this.entities.values()) if (entity.slots.size) updateBench(entity, this);
     this.puddles.updateSpreading();
     this.puddles.updateDrying();
     for (const entity of this.entities.values()) {
@@ -171,14 +173,18 @@ export class World {
     };
   }
 
-  // --- Synthesizer battery: SharedBatterySystem ---
+  // --- Batteries of synthesizers and dispensers: SharedBatterySystem ---
 
-  batteryCharge({ battery }: Synthesizer): number {
+  private batteries({ synth, dispenser }: Entity): { battery: Battery }[] {
+    return [synth, dispenser].filter((part) => part !== undefined);
+  }
+
+  batteryCharge({ battery }: { battery: Battery }): number {
     const gained = f32(((this.time - battery.updated) / SECOND) * battery.rate);
     return Math.min(Math.max(f32(battery.charge + gained), 0), battery.max);
   }
 
-  useBattery(synth: Synthesizer, energy: number): boolean {
+  useBattery(synth: { battery: Battery }, energy: number): boolean {
     const charge = this.batteryCharge(synth);
     if (energy > charge) return false;
     if (energy > 0) {
@@ -190,11 +196,13 @@ export class World {
 
   setPowered(powered: boolean): void {
     this.powered = powered;
-    for (const { synth, def } of this.entities.values()) {
-      if (!synth) continue;
-      synth.battery.charge = this.batteryCharge(synth);
-      synth.battery.updated = this.time;
-      synth.battery.rate = powered ? def.comps.Charger!.chargeRate : 0;
+    for (const entity of this.entities.values()) {
+      if (!powered) powerLost(entity);
+      for (const part of this.batteries(entity)) {
+        part.battery.charge = this.batteryCharge(part);
+        part.battery.updated = this.time;
+        part.battery.rate = powered ? entity.def.comps.Charger!.chargeRate : 0;
+      }
     }
   }
 
@@ -207,6 +215,19 @@ export class World {
     if (amount <= 0) return 0;
     addWhole(into, held.solution.split(amount));
     return amount;
+  }
+
+  /** Pours one container into another: as much as is set, as is left and as still fits. Whatever can react does. */
+  transfer(from: Solution, to: Solution, most: Cents | null, at: Place): Cents {
+    const amount = Math.min(from.volume, most ?? Infinity, to.available);
+    if (amount <= 0) return 0;
+    addWhole(to, from.split(amount), this.watch(at));
+    return amount;
+  }
+
+  /** Stirs with a spoon or shakes with a shaker. */
+  mix(solution: Solution, way: "Stir" | "Shake", at: Place): void {
+    updateChemicals(solution, this.watch(at), [way]);
   }
 
   /** Uses a container on an output or sink. Returns how much was drawn. */

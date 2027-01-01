@@ -24,9 +24,13 @@ for (const reaction of reactions) {
   });
 }
 
-/** How many times the reaction can happen, 0 when it can't. No plumbing machine or held beaker has a mixer. */
-function unitReactions(solution: Solution, reaction: Reaction): Cents {
-  if (solution.temperature < reaction.minTemp || solution.temperature > reaction.maxTemp || reaction.mixer) return 0;
+/** How a solution is being mixed: "Centrifuge", "Electrolysis", "Stir" or "Shake". Nothing that only holds it mixes it. */
+export type Mixing = readonly string[];
+
+/** How many times the reaction can happen, 0 when it can't. */
+function unitReactions(solution: Solution, reaction: Reaction, mixing: Mixing): Cents {
+  if (solution.temperature < reaction.minTemp || solution.temperature > reaction.maxTemp) return 0;
+  if (reaction.mixer?.some((way) => !mixing.includes(way))) return 0;
   let lowest = MAX_VALUE;
   for (const { id, amount, catalyst } of reaction.reactants) {
     const present = solution.amountOf(id);
@@ -69,13 +73,13 @@ function applyEffect(solution: Solution, effect: Effect, scale: number, reaction
 }
 
 /** ChemicalReactionSystem.FullyReactSolution. Returns whether anything reacted. */
-export function fullyReact(solution: Solution, watch: Watch = nobody): boolean {
+export function fullyReact(solution: Solution, watch: Watch = nobody, mixing: Mixing = []): boolean {
   const pending = new Set<Reaction>();
   for (const { id } of solution.contents) for (const r of byFirstReactant.get(id) ?? []) pending.add(r);
   let occurred = false;
   for (let i = 0; i < MAX_ITERATIONS; i++) {
     let units = 0;
-    const next = [...pending].sort(compareReactions).find((r) => (units = unitReactions(solution, r)) > 0);
+    const next = [...pending].sort(compareReactions).find((r) => (units = unitReactions(solution, r, mixing)) > 0);
     if (!next) break;
     perform(solution, next, units, watch);
     occurred = true;
@@ -85,8 +89,8 @@ export function fullyReact(solution: Solution, watch: Watch = nobody): boolean {
 }
 
 /** SharedSolutionContainerSystem.UpdateChemicals: react, then lose whatever no longer fits. */
-export function updateChemicals(solution: Solution, watch: Watch = nobody): void {
-  if (solution.canReact) fullyReact(solution, watch);
+export function updateChemicals(solution: Solution, watch: Watch = nobody, mixing: Mixing = []): void {
+  if (solution.canReact) fullyReact(solution, watch, mixing);
   const overflow = solution.volume - solution.maxVolume;
   if (overflow > 0) solution.split(overflow);
 }
@@ -109,11 +113,11 @@ export function addWhole(solution: Solution, other: Solution, watch: Watch = nob
   return true;
 }
 
-export function addThermalEnergy(solution: Solution, energy: number): void {
+export function addThermalEnergy(solution: Solution, energy: number, watch: Watch = nobody): void {
   if (energy === 0) return;
   const capacity = solution.getHeatCapacity();
   if (capacity !== 0) solution.temperature = f32(solution.temperature + f32(energy / capacity));
-  updateChemicals(solution);
+  updateChemicals(solution, watch);
 }
 
 export { ROOM_TEMPERATURE };

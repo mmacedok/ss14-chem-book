@@ -13,7 +13,7 @@ const chip = (id: string): HTMLElement => h("i", { className: "chip", style: `ba
 function holders(world: World, id: string): { text: string; amount: number; x: number; y: number }[] {
   const found = [];
   for (const [entity, label] of labelsOf(world)) {
-    const amount = [...entity.solutions.values()].reduce((sum, s) => sum + s.amountOf(id), 0);
+    const amount = entity.holding.reduce((sum, [, s]) => sum + s.amountOf(id), 0);
     if (amount > 0) found.push({ text: `in the ${label}`, amount, x: entity.x, y: entity.y });
     const pressed = entity.press?.made.reduce((sum, pill) => sum + pill.contents.amountOf(id), 0) ?? 0;
     if (pressed > 0) found.push({ text: "in pills on the floor", amount: pressed, x: entity.x, y: entity.y });
@@ -69,7 +69,7 @@ export class FlowPanel {
     this.play.textContent = game.speed ? "Pause" : "Play";
     this.play.classList.toggle("pressed", game.speed > 0);
     const present = new Set(flow.seen);
-    for (const e of world.entities.values()) for (const s of e.solutions.values()) for (const q of s.contents) present.add(q.id);
+    for (const e of world.entities.values()) for (const [, s] of e.holding) for (const q of s.contents) present.add(q.id);
     if (flow.focus && !present.has(flow.focus)) flow.focus = null;
     refresh(this.chips, JSON.stringify([[...present], flow.focus]), () => [
       button("All", () => this.follow(null), flow.focus ? "" : "pressed"),

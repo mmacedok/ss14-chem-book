@@ -1,18 +1,26 @@
-/** The RPLD's radial menu, laid out like SimpleRadialMenu: sectors go counterclockwise from the top. */
-import { loc, recipes, type Recipe } from "../engine/data.ts";
+/** The RPLD's radial menu and the one with the other machines, laid out like SimpleRadialMenu: sectors go counterclockwise from the top. */
+import { entities, loc, machines, recipes, type Machine, type Recipe } from "../engine/data.ts";
 import { h } from "./dom.ts";
-import { labelOf } from "./game.ts";
+import { labelOf, type Device } from "./game.ts";
+import { bodyOf } from "./looks.ts";
 import { icon, picture } from "./sheet.ts";
 
-interface Option { label: string; icon: string; pick: () => void }
+interface Option { label: string; art: () => HTMLElement; pick: () => void }
 
 const CATEGORIES = [
   { id: "PlumbingDucts", label: loc("rpld-component-ducts"), icon: "category_ducts" },
   { id: "PlumbingSupply", label: loc("rpld-component-supply"), icon: "tank" },
   { id: "PlumbingProduction", label: loc("rpld-component-production"), icon: "reaction_chamber" },
 ];
+/** The machine menu's rings. The RPLD makes none of these. */
+const RINGS = [
+  { id: "Dispensers", label: "Dispensers", machine: "ChemDispenser" },
+  { id: "ChemMasters", label: "ChemMasters and grinders", machine: "ChemMaster" },
+  { id: "Processing", label: "Heating and separating", machine: "MachineCentrifuge" },
+];
 const SVG = "http://www.w3.org/2000/svg";
 
+export const machineArt = (id: string, size: number): HTMLElement => picture(size, { name: bodyOf(id, 0).sprite });
 export const iconOf = (recipe: Recipe): string => recipe.sprite.split("/").at(-1)!.replace(".png", "");
 function sector(inner: number, outer: number, from: number, to: number): string {
   const point = (r: number, a: number) => `${r * Math.cos(a)} ${-r * Math.sin(a)}`;
@@ -23,10 +31,13 @@ function sector(inner: number, outer: number, from: number, to: number): string 
 export class RadialMenu {
   private readonly root = h("div", { className: "radial" });
   private readonly choose: (recipe: Recipe) => void;
+  private readonly chooseMachine: (machine: Machine | null) => void;
   private at: [number, number] = [0, 0];
+  private device: Device = "rpld";
 
-  constructor(parent: HTMLElement, choose: (recipe: Recipe) => void) {
+  constructor(parent: HTMLElement, choose: (recipe: Recipe) => void, chooseMachine: (machine: Machine | null) => void) {
     this.choose = choose;
+    this.chooseMachine = chooseMachine;
     this.root.hidden = true;
     // Clicking outside the ring closes it, like in the game.
     this.root.addEventListener("pointerdown", (e) => e.target === this.root && this.close());
@@ -37,19 +48,35 @@ export class RadialMenu {
   get isOpen(): boolean { return !this.root.hidden; }
   close(): void { this.root.hidden = true; }
 
-  open(x: number, y: number): void {
+  open(x: number, y: number, device: Device): void {
     this.at = [x, y];
+    this.device = device;
     this.root.hidden = false;
+    if (device === "machines") return this.openMachines();
     const nested = CATEGORIES.map((c): Option => ({
-      label: c.label, icon: c.icon, pick: () => this.show(recipes.filter((r) => r.category === c.id).map((r) => this.option(r)), true),
+      label: c.label, art: () => icon(c.icon, 64), pick: () => this.show(recipes.filter((r) => r.category === c.id).map((r) => this.option(r)), true),
     }));
     this.show([...nested, ...recipes.filter((r) => r.category === "Main").map((r) => this.option(r))], false);
+  }
+
+  private openMachines(): void {
+    const pick = (machine: Machine | null) => () => {
+      this.close();
+      this.chooseMachine(machine);
+    };
+    this.show([
+      ...RINGS.map((ring): Option => ({
+        label: ring.label, art: () => machineArt(ring.machine, 64),
+        pick: () => this.show(machines.filter((m) => m.ring === ring.id).map((m) => ({ label: entities[m.id].name, art: () => machineArt(m.id, 64), pick: pick(m) })), true),
+      })),
+      { label: "Take away", art: () => icon("deconstruct", 64), pick: pick(null) },
+    ], false);
   }
 
   private option(recipe: Recipe): Option {
     return {
       label: labelOf(recipe),
-      icon: iconOf(recipe),
+      art: () => icon(iconOf(recipe), 64),
       pick: () => {
         this.close();
         this.choose(recipe);
@@ -80,11 +107,11 @@ export class RadialMenu {
       return h("div", {
         className: "radial-item",
         style: `left:${outer + radius * Math.cos(angle)}px;top:${outer - radius * Math.sin(angle)}px`,
-      }, icon(option.icon, 64), h("span", {}, option.label));
+      }, option.art(), h("span", {}, option.label));
     }));
     const middle = h("button", {
       type: "button", className: "radial-middle", title: canGoBack ? "Back" : "Close",
-      onclick: () => (canGoBack ? this.open(...this.at) : this.close()),
+      onclick: () => (canGoBack ? this.open(...this.at, this.device) : this.close()),
     }, picture(64, { name: canGoBack ? "menu/back_normal" : "menu/close_normal" }));
     ring.append(middle, caption);
     this.root.replaceChildren(ring);

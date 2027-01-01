@@ -145,6 +145,17 @@ kbd { font: inherit; }
 .stock { width: 100%; min-height: 40px; padding: 3px 6px; text-align: left; border-radius: 0; }
 .stock > i { display: block; height: 10px; margin-top: 2px; background: #1a1a1a; }
 .stock > i > i { display: block; height: 100%; }
+.slot-box { display: flex; flex-direction: column; gap: 6px; padding: 6px; background: var(--surface); }
+.slot-box .list { background: var(--dark); max-height: 130px; }
+.slot-box .stack { gap: 0; }
+.stock-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 2px; align-content: start; }
+.stock-grid .stock { min-height: 30px; }
+.stock-grid .chip { display: inline-block; vertical-align: -1px; }
+.kinds.three { grid-template-columns: repeat(3, 1fr); }
+button.item.line { display: flex; }
+.item .muted { font-weight: 400; }
+/* The menu whose pieces are on the bar */
+.slot.open::before { content: ""; position: absolute; left: 8px; right: 8px; bottom: 3px; height: 3px; background: var(--accent); z-index: 1; }
 .footer { text-align: center; }
 .example { display: flex; align-items: center; gap: 10px; padding: 6px; background: var(--surface); }
 .win-tabs { display: flex; gap: 2px; }

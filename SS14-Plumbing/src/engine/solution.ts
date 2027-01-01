@@ -63,7 +63,8 @@ export class Solution {
     else this.contents.push({ id, amount });
   }
 
-  remove(id: string, amount: Cents): Cents {
+  /** `ordered` keeps the others in their places. Otherwise the last one fills the gap, like the game does. */
+  remove(id: string, amount: Cents, ordered = false): Cents {
     if (amount <= 0) return 0;
     const index = this.contents.findIndex((q) => q.id === id);
     if (index < 0) return 0;
@@ -71,8 +72,9 @@ export class Solution {
     const removed = Math.min(amount, entry.amount);
     this.heatDirty = true;
     this.volume -= removed;
-    if (removed === entry.amount) this.removeSwap(index);
-    else entry.amount -= removed;
+    if (removed < entry.amount) entry.amount -= removed;
+    else if (ordered) this.contents.splice(index, 1);
+    else this.removeSwap(index);
     return removed;
   }
 

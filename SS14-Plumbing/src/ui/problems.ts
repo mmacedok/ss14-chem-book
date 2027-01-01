@@ -54,7 +54,7 @@ function unasked(entity: Entity, nodes: PlumbingNode[]): string | null {
 
 /** Outlets with something to give and nobody to take it. */
 function unwanted(entity: Entity): string | null {
-  if (!entity.outlet || !entity.outlet.names.some((name) => {
+  if (!entity.outlet?.enabled || !entity.outlet.names.some((name) => {
     const { contents } = entity.outletSolution(name);
     return contents.some((q) => entity.allowsPull(name, q.id));
   })) return null;
@@ -70,6 +70,7 @@ function unwanted(entity: Entity): string | null {
 
 export function findProblems(world: World, flow: Flow): Problem[] {
   const labels = labelsOf(world);
+  for (const entity of labels.keys()) if (entity.isVessel) labels.delete(entity); // a beaker on the floor is never in the way
   const found = missedJoints(world);
   const now = world.time / SECOND;
   for (const [entity, title] of [...labels].concat([...world.entities.values()].filter((e) => !e.anchored).map((e) => [e, e.def.name]))) {

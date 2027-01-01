@@ -28,7 +28,7 @@ export async function decode(text: string): Promise<Build> {
 }
 
 /** `build` is the sandbox and `before` what was in it when a link took its place. A lesson in progress keeps its own. */
-export interface Kept { build: Build; before?: Build; slots: string[]; unlimited: boolean; muted: boolean; done: string[]; lesson?: { id: string; build: object[] } }
+export interface Kept { build: Build; before?: Build; slots: string[]; machines?: string[]; unlimited: boolean; muted: boolean; done: string[]; lesson?: { id: string; build: object[] } }
 
 /** Storage can be blocked or full. The sandbox works without it. */
 export function keep(state: Kept): void {

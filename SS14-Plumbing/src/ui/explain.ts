@@ -5,6 +5,7 @@ import { fromInt, toFloat } from "../engine/fixed.ts";
 import { MAX_PILLS_ON_TILE, mixTargets, outletsOf } from "../engine/machines.ts";
 import { E, N, offset, S, W, type PlumbingNode } from "../engine/nodes.ts";
 import { fullyReact } from "../engine/reactions.ts";
+import { chances, mixed } from "./chances.ts";
 import { Solution } from "../engine/solution.ts";
 import type { World } from "../engine/world.ts";
 import { units } from "./dom.ts";
@@ -229,7 +230,79 @@ function explainDrain(entity: Entity, world: World): Note[] {
   return entity.inlet && held.volume <= 0 ? [...notes, ...explainInlets(entity, world)] : notes;
 }
 
+/** What keeps the pipes from drawing out of the beaker inside, or what they can take. */
+function explainValve(entity: Entity): Note[] {
+  const { outlet } = entity;
+  if (!outlet?.slot) return [];
+  const vessel = entity.slots.get(outlet.slot)!.vessel;
+  const piped = entity.nodes.some((n) => outlet.names.includes(n.name) && isJoined(entity, n));
+  if (!piped) return [];
+  if (!outlet.enabled) return [stuck("Its valve is closed, so the pipes get nothing. Open it in its window.")];
+  if (vessel && vessel.kind.solution !== outlet.solution) return [bad(`Pipes can't draw from a ${vessel.kind.name}. Put a beaker in.`)];
+  return [good("Its valve is open: the pipes draw from the beaker inside.")];
+}
+
+function explainDispenser(entity: Entity, world: World): Note[] {
+  const { costs, battery } = entity.dispenser!;
+  const notes = [entity.beaker!.vessel ? good("Ready: open it and pick what goes in the beaker.") : wait("No beaker inside. Use one on it.")];
+  if (Object.keys(costs).length && !world.powered) notes.push(wait(`No power: its cell lasts for ${Math.floor(world.batteryCharge({ battery }))} more energy and won't charge.`));
+  return [...notes, ...explainValve(entity)];
+}
+
+function explainMaster(entity: Entity, world: World): Note[] {
+  const buffer = entity.solution("buffer");
+  const notes = [good(`Its buffer holds ${units(buffer.volume)}u. Nothing reacts in there.`)];
+  if (buffer.available <= 0) notes.push(bad("The buffer is full."));
+  if (entity.nodes.some((n) => entity.inlet!.names.includes(n.name) && isJoined(entity, n))) notes.push(...explainInlets(entity, world));
+  return [...notes, ...explainValve(entity)];
+}
+
+function explainMixer(entity: Entity, world: World): Note[] {
+  const { ways, end, seconds } = entity.mixer!;
+  const vessel = entity.beaker!.vessel;
+  if (!world.powered) return [bad("No power.")];
+  if (end !== null) return [good("Running.")];
+  if (!vessel) return [wait(ways.includes("Centrifuge") ? "Empty. It only takes vials and mini vials." : "Empty. Use a beaker or a vial on it.")];
+  if (vessel.solution.volume <= 0) return [wait(`The ${vessel.kind.name} inside is empty.`)];
+  const made = mixed(vessel.solution, ways[0]);
+  return [made ? good(`Start it: ${seconds} seconds make ${made}.`) : wait("Nothing in there comes apart this way.")];
+}
+
+function explainHotplate(entity: Entity, world: World): Note[] {
+  const vessel = entity.beaker!.vessel;
+  if (!world.powered) return [bad("No power.")];
+  if (!vessel) return [wait("Nothing on it. Use a beaker or a vial on it.")];
+  if (vessel.solution.volume <= 0) return [wait(`The ${vessel.kind.name} on it is empty.`)];
+  return [good(`Heating: ${vessel.solution.temperature.toFixed(1)} K.`), ...chances(vessel.solution).filter((text) => text.startsWith("At ")).map(wait)];
+}
+
+function explainGrinder(entity: Entity, world: World): Note[] {
+  const { items, program } = entity.grinder!;
+  if (program) return [good("Running.")];
+  if (!world.powered) return [bad("No power.")];
+  if (!entity.beaker!.vessel) return [wait("No beaker inside. Use one on it.")];
+  return [items.length ? good(`${items.length} thing${items.length === 1 ? "" : "s"} inside. Grind or juice them in its window.`) : wait("Put something in to grind, in its window.")];
+}
+
+function explainReclaimer(entity: Entity, world: World): Note[] {
+  const tank = entity.solution("solution");
+  if (!world.powered) return [bad("No power.")];
+  const notes = [entity.reclaimer!.enabled ? good("Its belt is on. Send things in from its window.") : wait("Its belt is off. Turn it on in its window.")];
+  if (tank.available <= 0) notes.push(bad("Full: what comes in now spills on the floor."));
+  return notes;
+}
+
 export function explain(entity: Entity, world: World): Note[] {
+  if (entity.isVessel) {
+    const solution = entity.solutions.values().next().value!;
+    return solution.volume > 0 ? chances(solution).map(wait) : [wait("Empty. Hold another container and use it here to pour.")];
+  }
+  if (entity.dispenser) return explainDispenser(entity, world);
+  if (entity.master) return explainMaster(entity, world);
+  if (entity.mixer) return explainMixer(entity, world);
+  if (entity.heater !== undefined) return explainHotplate(entity, world);
+  if (entity.grinder) return explainGrinder(entity, world);
+  if (entity.reclaimer) return explainReclaimer(entity, world);
   if (!entity.anchored) return [bad("Lying loose: it overlaps another duct on this layer, so it connects to nothing.")];
   if (entity.isDuct) return explainDuct(entity);
   if (entity.reactor) return explainReactor(entity, world);

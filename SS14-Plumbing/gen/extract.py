@@ -13,6 +13,8 @@ from pathlib import Path
 import yaml
 from PIL import ImageColor
 
+import machines
+
 ROOT = Path(os.environ.get("SS14_ROOT", "E:/Games/Starlight-SS14/server"))
 PROTOTYPES = ROOT / "Resources/Prototypes"
 OUT = Path(__file__).parents[1] / "src/data/game.json"
@@ -49,7 +51,7 @@ Loader.add_multi_constructor("!", _tagged)
 def load_kinds(*kinds: str) -> dict[str, list[dict]]:
     found: dict[str, list[dict]] = {k: [] for k in kinds}
     marker = re.compile(rf"^- type: (?:!PartialOnly )?(?:{'|'.join(kinds)})\s*$", re.M)
-    for path in sorted(PROTOTYPES.rglob("*.yml")):
+    for path in sorted(PROTOTYPES.rglob("*.yml"), key=lambda p: str(p).lower()):  # the order Windows has
         text = path.read_text(encoding="utf-8-sig")
         if not marker.search(text):
             continue
@@ -243,6 +245,10 @@ def main() -> None:
         "rpld": rpld(strings),
     }
     known = data["reagents"]
+    more = machines.read(ROOT, strings, known)
+    data["entities"] |= more["entities"]
+    data |= {k: more[k] for k in ("machines", "vessels", "grindable")}
+    data["rpld"]["text"] |= more["text"]
     for r in data["reactions"]:
         for rid in [x[0] for x in r["reactants"]] + [x[0] for x in r["products"]]:
             if rid not in known:
@@ -252,7 +258,7 @@ def main() -> None:
             raise ValueError(f"{gas}: unknown reagent {made['reagent']}")
     OUT.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(f"{len(known)} reagents, {len(data['reactions'])} reactions, {len(data['entities'])} entities, "
-          f"{len(data['rpld']['recipes'])} RPLD recipes, {OUT.stat().st_size // 1024} KB")
+          f"{len(data['rpld']['recipes'])} RPLD recipes, {len(data['machines'])} other machines, {len(data['grindable'])} things to grind, {OUT.stat().st_size // 1024} KB")
 
 
 if __name__ == "__main__":

@@ -26,6 +26,10 @@ _RE_COLOR = re.compile(r"#([0-9a-fA-F]{6})")
 _CANCELLED = object()
 
 
+class Removed(str):
+    """An entry that a partial takes out of a list."""
+
+
 class Cleared(list):
     """A list of a partial prototype that replaces the original instead of adding to it."""
 
@@ -49,6 +53,8 @@ def _yaml():
                 return Cleared(items) if suffix == "Clear" else items
             if suffix == "PartialOnly":
                 return "partial " + loader.construct_scalar(node)
+            if suffix == "Remove" and node.value:
+                return Removed(node.value)
             # A bare tag with no fields still names its class.
             return loader.construct_scalar(node) or {"!type": suffix.removeprefix("type:")}
 
